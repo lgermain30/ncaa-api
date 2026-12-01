@@ -114,10 +114,6 @@ export default function TeamsScreen() {
   const searching = query.trim().length > 0;
   const [pending, setPending] = useState(0);
   const inFlight = useRef(new Set<string>());
-  // Keep the search cache in step with whatever the selected board just loaded.
-  useEffect(() => {
-    if (data) setBoards((m) => new Map(m).set(`${sport}/${division}`, data));
-  }, [data, sport, division]);
   // Off-board lists load on demand; a failed board is retried on the next keystroke.
   useEffect(() => {
     if (!searching) return;
@@ -142,7 +138,10 @@ export default function TeamsScreen() {
   }, [refresh]);
   const sections = useMemo(() => {
     if (searching) {
-      return searchSections(query, boards, { sport, division });
+      // The selected board always searches its freshest list.
+      const all = new Map(boards);
+      if (data) all.set(`${sport}/${division}`, data);
+      return searchSections(query, all, { sport, division });
     }
     return groupByConference(data ?? [], mine).map((s) => ({
       ...s,
