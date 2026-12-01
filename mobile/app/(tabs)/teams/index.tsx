@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -112,24 +112,37 @@ export default function TeamsScreen() {
     [follows, sport, division],
   );
   const searching = query.trim().length > 0;
+  const [pending, setPending] = useState(0);
+  const inFlight = useRef(new Set<string>());
+  // Keep the search cache in step with whatever the selected board just loaded.
+  useEffect(() => {
+    if (data) setBoards((m) => new Map(m).set(`${sport}/${division}`, data));
+  }, [data, sport, division]);
+  // Off-board lists load on demand; a failed board is retried on the next keystroke.
   useEffect(() => {
     if (!searching) return;
-    const ctrl = new AbortController();
     for (const b of BOARDS) {
       const key = `${b.sport}/${b.division}`;
-      if (boards.has(key)) continue;
-      fetchTeams(b.sport, b.division, ctrl.signal)
-        .then((r) => setBoards((m) => (m.has(key) ? m : new Map(m).set(key, r.data))))
-        .catch(() => {});
+      if (boards.has(key) || inFlight.current.has(key)) continue;
+      inFlight.current.add(key);
+      setPending((n) => n + 1);
+      fetchTeams(b.sport, b.division)
+        .then((r) => setBoards((m) => new Map(m).set(key, r.data)))
+        .catch(() => {})
+        .finally(() => {
+          inFlight.current.delete(key);
+          setPending((n) => n - 1);
+        });
     }
-    return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searching]);
+  }, [query]);
+  const refreshAll = useCallback(() => {
+    setBoards(new Map());
+    refresh();
+  }, [refresh]);
   const sections = useMemo(() => {
     if (searching) {
-      const all = new Map(boards);
-      if (data) all.set(`${sport}/${division}`, data);
-      return searchSections(query, all, { sport, division });
+      return searchSections(query, boards, { sport, division });
     }
     return groupByConference(data ?? [], mine).map((s) => ({
       ...s,
@@ -234,12 +247,12 @@ export default function TeamsScreen() {
           </Pressable>
         )}
         refreshControl={
-          <RefreshControl refreshing={false} onRefresh={refresh} />
+          <RefreshControl refreshing={false} onRefresh={refreshAll} />
         }
         ListEmptyComponent={
           <Text style={[styles.empty, { color: muted }]}>
             {searching
-              ? boards.size < BOARDS.length - 1
+              ? pending > 0
                 ? "Searching…"
                 : `No team matches "${query.trim()}".`
               : loading
