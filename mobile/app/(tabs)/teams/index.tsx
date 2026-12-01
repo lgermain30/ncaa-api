@@ -1,10 +1,12 @@
 import { router } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Platform,
   Pressable,
   RefreshControl,
   SectionList,
   StyleSheet,
+  TextInput,
   View as RNView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +24,36 @@ import { useSettings } from "@/lib/settings";
 import type { Division, Sport, V1TeamSummary } from "@/lib/types";
 
 const INDEPENDENT = "Independent";
+
+type Board = { sport: Sport; division: Division };
+type BoardTeam = V1TeamSummary & Board;
+const BOARDS: Board[] = SPORTS.flatMap((s) =>
+  DIVISIONS.map((d) => ({ sport: s.key, division: d.key })),
+);
+const boardLabel = ({ sport, division }: Board) =>
+  `${SPORTS.find((s) => s.key === sport)?.label} ${DIVISIONS.find((d) => d.key === division)?.label}`;
+const fold = (s: string) =>
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/gi, " ").trim().toLowerCase();
+
+/** Matches every typed word against the team name (e.g. "st law" → St. Lawrence). */
+function matches(query: string, t: V1TeamSummary) {
+  const hay = fold(`${t.name} ${t.seoName ?? ""} ${t.conference ?? ""}`);
+  return fold(query).split(" ").every((w) => hay.includes(w));
+}
+
+/** Search hits across all six boards, grouped by board (current board first). */
+function searchSections(query: string, boards: Map<string, V1TeamSummary[]>, current: Board) {
+  const order = [current, ...BOARDS.filter((b) => b.sport !== current.sport || b.division !== current.division)];
+  const out: { title: string; data: BoardTeam[] }[] = [];
+  for (const b of order) {
+    const hits = (boards.get(`${b.sport}/${b.division}`) ?? [])
+      .filter((t) => matches(query, t))
+      .sort((x, y) => x.name.localeCompare(y.name))
+      .map((t) => ({ ...t, ...b }));
+    if (hits.length) out.push({ title: boardLabel(b), data: hits });
+  }
+  return out;
+}
 
 function groupByConference(teams: V1TeamSummary[], mine: Set<string>) {
   const map = new Map<string, V1TeamSummary[]>();
@@ -56,6 +88,9 @@ export default function TeamsScreen() {
   const [home] = useState(() => homeBoard(follows));
   const [sport, setSport] = useState<Sport>(home.sport);
   const [division, setDivision] = useState<Division>(home.division);
+  const [query, setQuery] = useState("");
+  const [boards, setBoards] = useState<Map<string, V1TeamSummary[]>>(new Map());
+  const text = useThemeColor({}, "text");
   const card = useThemeColor({}, "card");
   const muted = useThemeColor({}, "muted");
   const border = useThemeColor({}, "border");
@@ -76,10 +111,31 @@ export default function TeamsScreen() {
     () => new Set(followedOn(follows, sport, division).map(teamKey)),
     [follows, sport, division],
   );
-  const sections = useMemo(
-    () => groupByConference(data ?? [], mine),
-    [data, mine],
-  );
+  const searching = query.trim().length > 0;
+  useEffect(() => {
+    if (!searching) return;
+    const ctrl = new AbortController();
+    for (const b of BOARDS) {
+      const key = `${b.sport}/${b.division}`;
+      if (boards.has(key)) continue;
+      fetchTeams(b.sport, b.division, ctrl.signal)
+        .then((r) => setBoards((m) => (m.has(key) ? m : new Map(m).set(key, r.data))))
+        .catch(() => {});
+    }
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searching]);
+  const sections = useMemo(() => {
+    if (searching) {
+      const all = new Map(boards);
+      if (data) all.set(`${sport}/${division}`, data);
+      return searchSections(query, all, { sport, division });
+    }
+    return groupByConference(data ?? [], mine).map((s) => ({
+      ...s,
+      data: s.data.map((t) => ({ ...t, sport, division })),
+    }));
+  }, [searching, query, boards, data, mine, sport, division]);
   const keys = useMemo(() => boardKeys(follows, sport, division), [follows, sport, division]);
   const rowBg = (t: V1TeamSummary, index: number) => {
     const hl = highlightFor(t, keys.favKeys, keys.watchKeys);
@@ -112,6 +168,25 @@ export default function TeamsScreen() {
           <RNView style={[styles.filterDivider, { backgroundColor: border }]} />
           <Chips options={DIVISIONS} value={division} onChange={setDivision} color={divC} inactiveColor={divC} />
         </RNView>
+        <RNView style={[styles.search, { borderColor: border, backgroundColor: bg }]}>
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search teams (all divisions)"
+            placeholderTextColor={muted}
+            autoCorrect={false}
+            autoCapitalize="none"
+            clearButtonMode="while-editing"
+            returnKeyType="search"
+            accessibilityLabel="Search teams"
+            style={[styles.searchInput, { color: text }]}
+          />
+          {query && Platform.OS !== "ios" ? (
+            <Pressable onPress={() => setQuery("")} accessibilityRole="button" hitSlop={8}>
+              <Text style={[styles.clear, { color: muted }]}>Clear</Text>
+            </Pressable>
+          ) : null}
+        </RNView>
       </RNView>
       <SectionList
         sections={sections}
@@ -128,8 +203,8 @@ export default function TeamsScreen() {
                 pathname: "/teams/[id]",
                 params: {
                   id: item.id,
-                  sport,
-                  division,
+                  sport: item.sport,
+                  division: item.division,
                   seoName: item.seoName ?? "",
                   name: item.name,
                 },
@@ -163,11 +238,15 @@ export default function TeamsScreen() {
         }
         ListEmptyComponent={
           <Text style={[styles.empty, { color: muted }]}>
-            {loading
-              ? "Loading teams…"
-              : error
-                ? `Couldn't load teams (${error})`
-                : "No teams available."}
+            {searching
+              ? boards.size < BOARDS.length - 1
+                ? "Searching…"
+                : `No team matches "${query.trim()}".`
+              : loading
+                ? "Loading teams…"
+                : error
+                  ? `Couldn't load teams (${error})`
+                  : "No teams available."}
           </Text>
         }
         contentContainerStyle={styles.list}
@@ -199,6 +278,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   filterDivider: { width: StyleSheet.hairlineWidth, height: 18 },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: 12,
+    marginTop: 2,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  searchInput: { flex: 1, fontSize: 15, paddingVertical: 7 },
+  clear: { fontSize: 13, fontWeight: "600", paddingLeft: 8 },
   list: { paddingBottom: 28 },
   row: {
     flexDirection: "row",
