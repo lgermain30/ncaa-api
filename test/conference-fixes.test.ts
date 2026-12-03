@@ -3,8 +3,7 @@ import {
 	applyStandingsFixes,
 	conferenceFix,
 	fixedConferenceRecord,
-	type LaxStandingBlock,
-} from "../src/v1/conferenceFixes";
+	type LaxStandingBlock,, displayConference } from "../src/v1/conferenceFixes";
 
 const r = (url: string, cw = 0, cl = 0) => ({
 	name: url,
@@ -172,5 +171,17 @@ describe("conference fixes", () => {
 		expect(applyStandingsFixes("lacrosse-men", "d1", 2026, blocks)).toEqual(
 			blocks,
 		);
+	});
+});
+describe("displayConference", () => {
+	test("MAAC and its long forms display as Metro Conference", () => {
+		for (const n of ["MAAC", "maac", "Metro Atlantic Athletic Conference", "Metro Atlantic", "Metro"])
+			expect(displayConference(n)).toBe("Metro Conference");
+	});
+	test("other conferences and empty values pass through", () => {
+		expect(displayConference("Big East")).toBe("Big East");
+		expect(displayConference(" ACC ")).toBe("ACC");
+		expect(displayConference(null)).toBeNull();
+		expect(displayConference("")).toBeNull();
 	});
 });

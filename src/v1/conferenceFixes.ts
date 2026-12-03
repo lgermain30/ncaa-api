@@ -226,3 +226,19 @@ export function applyStandingsFixes(
 	}
 	return out.filter((b) => b.conf_leaderboard.length > 0);
 }
+
+/**
+ * Conference rebrands: the feeds (lax.com, NCAA, school sites) keep the old
+ * name for a while after a league renames itself. Display the current name.
+ * Source: themetro.org (Metro Atlantic Athletic Conference → Metro Conference, 2026).
+ */
+const REBRANDS: [RegExp, string][] = [
+	[/^(maac|metro(\s+atlantic(\s+athletic)?)?(\s+conference)?)$/i, "Metro Conference"],
+];
+
+export function displayConference(name: string | null | undefined): string | null {
+	if (!name) return null;
+	const trimmed = name.trim();
+	for (const [re, to] of REBRANDS) if (re.test(trimmed)) return to;
+	return trimmed;
+}
