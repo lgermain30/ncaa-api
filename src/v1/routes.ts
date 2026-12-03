@@ -35,6 +35,7 @@ import {
 } from "./service";
 import { getTeam, getTeams, lookupTeam } from "./teams";
 import { getTeamStats } from "./teamstats";
+import { recordUsage, usageReport, usageStats } from "./usage";
 import { ingestWebSeasons } from "./webseasons";
 
 /*
@@ -251,13 +252,14 @@ export const v1 = new Elysia({ prefix: "/v1" })
 			};
 		}
 	})
-	.onBeforeHandle(({ request, status }) => {
+	.onBeforeHandle(({ request, path, status }) => {
 		if (
 			process.env.NCAA_HEADER_KEY &&
 			request.headers.get("x-ncaa-key") !== process.env.NCAA_HEADER_KEY
 		) {
 			return status(401);
 		}
+		recordUsage(request, path);
 	})
 	.get("/", ({ set }) => {
 		set.headers["Cache-Control"] = "public, max-age=3600";
@@ -288,8 +290,16 @@ export const v1 = new Elysia({ prefix: "/v1" })
 			backfill: backfillProgress,
 			rosterBios: { ...rosterBioStats, walk: rosterBioWalk },
 			replay: replayStatus(),
+			usage: usageStats,
 			todayEt: todayEt(),
 		};
+	})
+	// App usage summary for the CLN Teams admin (WordPress key or admin key).
+	.get("/admin/usage", async ({ request, query, set }) => {
+		if (!newsPushAuthorized(request)) return forbidden(set);
+		set.headers["Cache-Control"] = "no-store";
+		const days = Math.min(365, Math.max(1, Number(query.days) || 30));
+		return usageReport(days);
 	})
 	.post("/admin/roster-bios", ({ request, set }) => {
 		if (!adminAuthorized(request)) return forbidden(set);

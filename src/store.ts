@@ -86,6 +86,17 @@ const SCHEMA = [
 		data jsonb NOT NULL,
 		updated_at timestamptz NOT NULL DEFAULT now()
 	)`,
+	`CREATE TABLE IF NOT EXISTS app_usage (
+		day date NOT NULL,
+		hour smallint NOT NULL,
+		device text NOT NULL,
+		platform text NOT NULL,
+		version text NOT NULL,
+		kind text NOT NULL,
+		target text NOT NULL,
+		hits integer NOT NULL DEFAULT 0,
+		PRIMARY KEY (day, hour, device, kind, target)
+	)`,
 	`CREATE TABLE IF NOT EXISTS lax_seasons (
 		key text PRIMARY KEY,
 		data jsonb NOT NULL,
@@ -146,6 +157,7 @@ export function resetStore() {
 	memNews.clear();
 	memBios.clear();
 	memLax.clear();
+	memUsage.length = 0;
 	sql = null;
 	ready = null;
 	storeStats.backend = "memory";
@@ -812,6 +824,64 @@ export async function listNewsPosts(limit: number): Promise<StoredNewsPost[]> {
 	return [...memNews.values()]
 		.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
 		.slice(0, limit);
+}
+
+export interface UsageRow {
+	day: string;
+	hour: number;
+	device: string;
+	platform: string;
+	version: string;
+	kind: string;
+	target: string;
+	hits: number;
+}
+
+const memUsage: UsageRow[] = [];
+
+/** Adds the per-minute usage counters into app_usage (memory when no database). */
+export async function addUsage(rows: UsageRow[]): Promise<void> {
+	if (!rows.length) return;
+	await initStore();
+	storeStats.writes++;
+	if (!sql) {
+		for (const r of rows) {
+			const hit = memUsage.find(
+				(m) => m.day === r.day && m.hour === r.hour && m.device === r.device && m.kind === r.kind && m.target === r.target,
+			);
+			if (hit) hit.hits += r.hits;
+			else memUsage.push({ ...r });
+		}
+		return;
+	}
+	try {
+		for (const r of rows) {
+			await sql`
+				INSERT INTO app_usage (day, hour, device, platform, version, kind, target, hits)
+				VALUES (${r.day}, ${r.hour}, ${r.device}, ${r.platform}, ${r.version}, ${r.kind}, ${r.target}, ${r.hits})
+				ON CONFLICT (day, hour, device, kind, target) DO UPDATE SET
+					hits = app_usage.hits + EXCLUDED.hits,
+					platform = EXCLUDED.platform,
+					version = EXCLUDED.version`;
+		}
+	} catch (err) {
+		recordError(err);
+	}
+}
+
+/** All usage rows on or after `sinceDay` (YYYY-MM-DD). */
+export async function listUsage(sinceDay: string): Promise<UsageRow[]> {
+	await initStore();
+	if (!sql) return memUsage.filter((r) => r.day >= sinceDay).map((r) => ({ ...r }));
+	try {
+		const rows = (await sql`
+			SELECT to_char(day, 'YYYY-MM-DD') AS day, hour, device, platform, version, kind, target, hits
+			FROM app_usage WHERE day >= ${sinceDay}::date`) as UsageRow[];
+		return rows.map((r) => ({ ...r, hour: Number(r.hour), hits: Number(r.hits) }));
+	} catch (err) {
+		recordError(err);
+		return [];
+	}
 }
 
 export async function pingStore(): Promise<boolean> {

@@ -14,6 +14,9 @@ import type {
   LeaderBoards,
   V1NewsItem,
 } from './types';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+import { kv } from './kv';
 import { schoolName } from './names';
 
 export const API_BASE =
@@ -40,6 +43,21 @@ export class ApiError extends Error {
 }
 
 const etags = new Map<string, { etag: string; body: unknown }>();
+
+/** Random id kept on this phone so the server can count active devices; no account or personal data. */
+function deviceId(): string {
+  let id = kv.get('device_id');
+  if (!id) {
+    id = Array.from({ length: 16 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+    kv.set('device_id', id);
+  }
+  return id;
+}
+
+const APP_HEADERS: Record<string, string> = {
+  'x-cln-device': deviceId(),
+  'x-cln-app': `${Platform.OS}/${Constants.expoConfig?.version ?? '0'}`,
+};
 
 const FETCH_TIMEOUT_MS = 20000;
 
@@ -75,7 +93,7 @@ export async function getV1<T>(path: string, signal?: AbortSignal): Promise<V1En
   const cached = etags.get(url);
   const res = await fetchWithTimeout(url, {
     signal,
-    headers: cached ? { 'If-None-Match': cached.etag } : undefined,
+    headers: cached ? { ...APP_HEADERS, 'If-None-Match': cached.etag } : APP_HEADERS,
   });
   if (res.status === 304 && cached) return cached.body as V1Envelope<T>;
   if (!res.ok) throw new ApiError(res.status, `${res.status} ${path}`);
