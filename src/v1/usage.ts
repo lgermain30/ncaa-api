@@ -83,8 +83,19 @@ export async function flushUsage(): Promise<void> {
 	const rows = [...pending.values()];
 	pending.clear();
 	usageStats.pending = 0;
-	await addUsage(rows);
-	usageStats.flushed += rows.length;
+	try {
+		await addUsage(rows);
+		usageStats.flushed += rows.length;
+	} catch {
+		// Postgres hiccup: put the counts back so the next flush retries them.
+		for (const r of rows) {
+			const key = `${r.day}|${r.hour}|${r.device}|${r.kind}|${r.target}`;
+			const cur = pending.get(key);
+			if (cur) cur.hits += r.hits;
+			else pending.set(key, r);
+		}
+		usageStats.pending = pending.size;
+	}
 }
 
 export interface UsageReport {

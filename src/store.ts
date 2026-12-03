@@ -866,6 +866,7 @@ export async function addUsage(rows: UsageRow[]): Promise<void> {
 		}
 	} catch (err) {
 		recordError(err);
+		throw err;
 	}
 }
 
