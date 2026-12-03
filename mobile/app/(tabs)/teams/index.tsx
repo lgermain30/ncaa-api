@@ -18,7 +18,7 @@ import { TeamLogo } from "@/components/TeamLogo";
 import { Text, View, useThemeColor } from "@/components/Themed";
 import { useV1 } from "@/hooks/useV1";
 import { DIVISIONS, fetchTeams, SPORTS } from "@/lib/api";
-import { conferenceName } from "@/lib/conferences";
+import { conferenceInfo, conferenceName } from "@/lib/conferences";
 import { boardKeys, followedOn, highlightFor, homeBoard, teamKey, useFollows } from "@/lib/favorites";
 import { useSettings } from "@/lib/settings";
 import type { Division, Sport, V1TeamSummary } from "@/lib/types";
@@ -37,7 +37,8 @@ const fold = (s: string) =>
 
 /** Matches every typed word against the team name (e.g. "st law" → St. Lawrence). */
 function matches(query: string, t: V1TeamSummary) {
-  const hay = fold(`${t.name} ${t.seoName ?? ""} ${t.conference ?? ""}`);
+  // Include the conference slug so former names still match (e.g. "maac" → Metro Conference).
+  const hay = fold(`${t.name} ${t.seoName ?? ""} ${t.conference ?? ""} ${conferenceInfo(t.conference)?.slug ?? ""}`);
   return fold(query).split(" ").every((w) => hay.includes(w));
 }
 

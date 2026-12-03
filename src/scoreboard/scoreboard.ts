@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { fetchGameDetails } from "../gamecenter";
 import { upstreamFetch } from "../upstream";
+import { displayConference } from "../v1/conferenceFixes";
 import type {
   Contest,
   GraphQLResponse,
@@ -135,7 +136,7 @@ export async function convertToOldFormat(
             : matchingOldGame.game.away;
 
           conferenceName =
-            oldTeamData?.conferences?.[0]?.conferenceName || "";
+            displayConference(oldTeamData?.conferences?.[0]?.conferenceName) ?? "";
           fullName = oldTeamData?.names?.full || "";
           description = oldTeamData?.description || "";
         }
