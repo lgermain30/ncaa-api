@@ -4,13 +4,21 @@ import { setAppHeaders } from './api';
 import { kv } from './kv';
 
 /** Random id kept on this phone so the server can count active devices; no account or personal data. */
+const randomId = () =>
+  Array.from({ length: 16 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+
 function deviceId(): string {
-  let id = kv.get('device_id');
-  if (!id) {
-    id = Array.from({ length: 16 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
-    kv.set('device_id', id);
+  try {
+    let id = kv.get('device_id');
+    if (!id) {
+      id = randomId();
+      kv.set('device_id', id);
+    }
+    return id;
+  } catch {
+    // Storage unavailable (e.g. web preview without SharedArrayBuffer): one-off id for this session.
+    return randomId();
   }
-  return id;
 }
 
 export function installAppHeaders() {
