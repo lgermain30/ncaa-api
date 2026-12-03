@@ -855,15 +855,18 @@ export async function addUsage(rows: UsageRow[]): Promise<void> {
 		return;
 	}
 	try {
-		for (const r of rows) {
-			await sql`
-				INSERT INTO app_usage (day, hour, device, platform, version, kind, target, hits)
-				VALUES (${r.day}, ${r.hour}, ${r.device}, ${r.platform}, ${r.version}, ${r.kind}, ${r.target}, ${r.hits})
-				ON CONFLICT (day, hour, device, kind, target) DO UPDATE SET
-					hits = app_usage.hits + EXCLUDED.hits,
-					platform = EXCLUDED.platform,
-					version = EXCLUDED.version`;
-		}
+		// One transaction: either the whole batch lands or none of it, so a retry never double-counts.
+		await sql.begin(async (tx) => {
+			for (const r of rows) {
+				await tx`
+					INSERT INTO app_usage (day, hour, device, platform, version, kind, target, hits)
+					VALUES (${r.day}, ${r.hour}, ${r.device}, ${r.platform}, ${r.version}, ${r.kind}, ${r.target}, ${r.hits})
+					ON CONFLICT (day, hour, device, kind, target) DO UPDATE SET
+						hits = app_usage.hits + EXCLUDED.hits,
+						platform = EXCLUDED.platform,
+						version = EXCLUDED.version`;
+			}
+		});
 	} catch (err) {
 		recordError(err);
 		throw err;

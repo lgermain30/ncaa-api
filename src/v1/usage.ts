@@ -43,11 +43,15 @@ export function classify(path: string): { kind: string; target: string } | null 
 	}
 }
 
+/** Drops control characters (Postgres text rejects NUL) from caller-supplied ids. */
+// eslint-disable-next-line no-control-regex
+const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f]/g, "");
+
 function safeDecode(s: string): string {
 	try {
-		return decodeURIComponent(s);
+		return clean(decodeURIComponent(s));
 	} catch {
-		return s;
+		return clean(s);
 	}
 }
 
@@ -60,7 +64,7 @@ export function etDayHour(now = new Date()): { day: string; hour: number } {
 
 /** Counts one request if it came from the app. Cheap: a Map increment. */
 export function recordUsage(request: Request, path: string, now = new Date()): void {
-	const device = request.headers.get("x-cln-device");
+	const device = clean(request.headers.get("x-cln-device") ?? "");
 	if (!device || device.length > 64) return;
 	const hit = classify(path);
 	if (!hit) return;
@@ -69,7 +73,7 @@ export function recordUsage(request: Request, path: string, now = new Date()): v
 	const key = `${day}|${hour}|${device}|${hit.kind}|${hit.target}`;
 	const row = pending.get(key);
 	if (row) row.hits++;
-	else pending.set(key, { day, hour, device, platform: platform.slice(0, 16), version: version.slice(0, 32), kind: hit.kind, target: hit.target.slice(0, 120), hits: 1 });
+	else pending.set(key, { day, hour, device, platform: clean(platform).slice(0, 16), version: clean(version).slice(0, 32), kind: hit.kind, target: clean(hit.target).slice(0, 120), hits: 1 });
 	usageStats.recorded++;
 	usageStats.pending = pending.size;
 	if (!timer) {
