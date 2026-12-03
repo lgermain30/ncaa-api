@@ -11,6 +11,7 @@ describe("v1 app usage", () => {
 
 	test("classify maps /v1 paths to screens", () => {
 		expect(classify("/v1/team/lacrosse-men/d1/syracuse")).toEqual({ kind: "team", target: "lacrosse-men/d1/syracuse" });
+		expect(classify("/v1/teams/lacrosse-men/d1/st.%20john's?season=2027")).toEqual({ kind: "team", target: "lacrosse-men/d1/st. john's" });
 		expect(classify("/v1/game/123/boxscore")).toEqual({ kind: "boxscore", target: "123" });
 		expect(classify("/v1/games/lacrosse-women/d3/2026-03-01")).toEqual({ kind: "games", target: "lacrosse-women/d3" });
 		expect(classify("/v1/status")).toBeNull();

@@ -31,15 +31,23 @@ export function classify(path: string): { kind: string; target: string } | null 
 		case "matchup":
 			return p[1] ? { kind: "matchup", target: p[1] } : null;
 		case "teams":
-			return p.length >= 3 ? { kind: "teams", target: `${p[1]}/${p[2]}` } : null;
 		case "team":
-			return p.length >= 4 ? { kind: "team", target: `${p[1]}/${p[2]}/${p[3]}` } : null;
+			if (p.length >= 4) return { kind: "team", target: `${p[1]}/${p[2]}/${safeDecode(p[3])}` };
+			return p.length >= 3 ? { kind: "teams", target: `${p[1]}/${p[2]}` } : null;
 		case "standings":
 		case "stats":
 		case "leaders":
 			return p.length >= 3 ? { kind: p[0], target: `${p[1]}/${p[2]}` } : null;
 		default:
 			return null;
+	}
+}
+
+function safeDecode(s: string): string {
+	try {
+		return decodeURIComponent(s);
+	} catch {
+		return s;
 	}
 }
 
