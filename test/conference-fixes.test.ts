@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
 	applyStandingsFixes,
 	conferenceFix,
+	displayConference,
 	fixedConferenceRecord,
-	type LaxStandingBlock,, displayConference } from "../src/v1/conferenceFixes";
+	type LaxStandingBlock,
+} from "../src/v1/conferenceFixes";
 
 const r = (url: string, cw = 0, cl = 0) => ({
 	name: url,
