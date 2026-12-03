@@ -41,6 +41,12 @@ export class ApiError extends Error {
 
 const etags = new Map<string, { etag: string; body: unknown }>();
 
+/** Headers identifying this install (see lib/device.ts); set once at app start. */
+let APP_HEADERS: Record<string, string> = {};
+export const setAppHeaders = (h: Record<string, string>) => {
+  APP_HEADERS = h;
+};
+
 const FETCH_TIMEOUT_MS = 20000;
 
 /** fetch that gives up after FETCH_TIMEOUT_MS, so a stalled connection errors (and retries) instead of loading forever. */
@@ -75,7 +81,7 @@ export async function getV1<T>(path: string, signal?: AbortSignal): Promise<V1En
   const cached = etags.get(url);
   const res = await fetchWithTimeout(url, {
     signal,
-    headers: cached ? { 'If-None-Match': cached.etag } : undefined,
+    headers: cached ? { ...APP_HEADERS, 'If-None-Match': cached.etag } : APP_HEADERS,
   });
   if (res.status === 304 && cached) return cached.body as V1Envelope<T>;
   if (!res.ok) throw new ApiError(res.status, `${res.status} ${path}`);
