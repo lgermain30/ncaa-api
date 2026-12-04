@@ -2,6 +2,8 @@
  * Corrections for lax.com conference data, which lags realignment: it omits
  * the Big 12 and WIAC women's leagues, files New Haven under the DII NE10 in
  * the women's DI standings, and keeps Hamline/Saint Benedict in the MWLC.
+ * Delaware left the CAA after 2025: men to the Atlantic 10, women to the ASUN
+ * (atlantic10.com 2026 standings, bluehens.com).
  * Sources: big12sports.com, northeastconference.org, wiacsports.com, saa-sports.com standings.
  */
 
@@ -15,6 +17,8 @@ export const TEAM_CONFERENCE_FIXES: Record<string, Fix> = {
 	"florida-w": { conference: "Big 12", division: "d1", from: 2026 },
 	"sdstate-w": { conference: "Big 12", division: "d1", from: 2026 },
 	"ucdavis-w": { conference: "Big 12", division: "d1", from: 2026 },
+	delaware: { conference: "Atlantic 10", division: "d1", from: 2026 },
+	"delaware-w": { conference: "Atlantic Sun", division: "d1", from: 2026 },
 	"new-haven-w": {
 		conference: "Northeast Conference",
 		division: "d1",
@@ -89,10 +93,18 @@ const SEASON_ROWS: Record<
 	string,
 	{ drop?: string[]; rows: Record<string, LaxStandingRow[]> }
 > = {
+	"lacrosse-men|d1|2026": {
+		// Delaware joined the A-10 for 2026; lax.com still files it under the CAA
+		// with a CAA record. Conference record from atlantic10.com standings.
+		rows: { "Atlantic 10": [row("delaware", "Delaware", 3, 3, 5, 8)] },
+	},
 	"lacrosse-women|d1|2026": {
 		// Saint Francis (PA) did not play an NEC schedule in 2026.
 		drop: ["saintfrancis-w"],
 		rows: {
+			// Delaware joined the ASUN for 2026 (asunsports.org: 8-0); lax.com still
+			// files it under the CAA with a CAA record.
+			"Atlantic Sun": [row("delaware-w", "Delaware", 8, 0, 13, 5)],
 			"Big 12": [
 				row("florida-w", "Florida", 5, 0, 15, 4),
 				row("colorado-w", "Colorado", 4, 1, 16, 4),
@@ -233,10 +245,15 @@ export function applyStandingsFixes(
  * Source: themetro.org (Metro Atlantic Athletic Conference → Metro Conference, 2026).
  */
 const REBRANDS: [RegExp, string][] = [
-	[/^(maac|metro(\s+atlantic(\s+athletic)?)?(\s+conference)?)$/i, "Metro Conference"],
+	[
+		/^(maac|metro(\s+atlantic(\s+athletic)?)?(\s+conference)?)$/i,
+		"Metro Conference",
+	],
 ];
 
-export function displayConference(name: string | null | undefined): string | null {
+export function displayConference(
+	name: string | null | undefined,
+): string | null {
 	if (!name) return null;
 	const trimmed = name.trim();
 	for (const [re, to] of REBRANDS) if (re.test(trimmed)) return to;

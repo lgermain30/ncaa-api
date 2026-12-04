@@ -11,7 +11,11 @@ import {
 	upsertLaxSeason,
 } from "../store";
 import { upstreamJson } from "../upstream";
-import { conferenceFix, displayConference, fixedConferenceRecord } from "./conferenceFixes";
+import {
+	conferenceFix,
+	displayConference,
+	fixedConferenceRecord,
+} from "./conferenceFixes";
 import { formatHometown } from "./hometown";
 import {
 	bioKey,
@@ -21,6 +25,7 @@ import {
 	type StoredRosterBio,
 } from "./rosterbio";
 import { teamSchoolSchedule } from "./schoolschedule";
+import { DEFUNCT_PROGRAMS, headCoach, programActive } from "./teamFixes";
 import {
 	getSchoolStats,
 	refreshSchoolStats,
@@ -766,7 +771,11 @@ export function getTeams(
 		const raw = await laxJson<LaxTeam[]>({ action: "getTeams", division: div });
 		const teams = dedupeTeams(
 			raw
-				.filter((t) => t?.url_name)
+				.filter(
+					(t) =>
+						t?.url_name &&
+						programActive(t.url_name, Number(defaultTeamSeason())),
+				)
 				.map((t) => ({
 					id: t.url_name,
 					name: titleCase(t.label || t.name || t.url_name),
@@ -804,7 +813,14 @@ export async function lookupTeam(
 	idOrName: string,
 ): Promise<string | null> {
 	const { data: teams } = await getTeams(sport, division);
-	return resolve(indexTeams(teams), idOrName);
+	// Discontinued programs are off the list but their past seasons still load.
+	return (
+		resolve(indexTeams(teams), idOrName) ??
+		(idOrName in DEFUNCT_PROGRAMS &&
+		idOrName.endsWith("-w") === (sport === "lacrosse-women")
+			? idOrName
+			: null)
+	);
 }
 
 const EMPTY_STATS: V1RosterPlayer["stats"] = {
@@ -1184,7 +1200,9 @@ export async function getTeam(
 	const next = await postedNextSeason(sport, id, now);
 	const season = requested ?? next ?? now;
 	const current =
-		season < now ? null : await getTeamRawSafe(sport, division, id, season);
+		season < now || !programActive(id, Number(season))
+			? null
+			: await getTeamRawSafe(sport, division, id, season);
 	const laxYears =
 		(current?.data ? current : await getTeamRawSafe(sport, division, id, now))
 			.data?.seasons ?? [];
@@ -1196,13 +1214,20 @@ export async function getTeam(
 		((laxYears.length && !laxYears.includes(season)) || laxBroken
 			? await getNcaaSeasonTeam(sport, division, id, season, laxYears)
 			: await getPastTeam(sport, division, id, season));
-	const nextTab = next ?? offseasonNextSeason();
+	const nextTab =
+		[next ?? offseasonNextSeason()].find(
+			(s) => s && programActive(id, Number(s)),
+		) ?? null;
 	let team = served.data;
 	if (!team && season === nextTab) {
 		// Next season before anyone has anything for it: an empty page (the
 		// app shows "coming soon") rather than a 404 from the season tab.
 		const base = (await getTeamRawSafe(sport, division, id, now)).data;
-		if (base) team = emptyNextSeason(base, season);
+		if (base)
+			team = {
+				...emptyNextSeason(base, season),
+				coach: headCoach(id, Number(season), base.coach),
+			};
 	}
 	if (!team) return served;
 	const older = await withOlderSeasons(sport, division, id, laxYears);
@@ -1684,7 +1709,7 @@ function getNcaaSeasonTeam(
 				sport,
 				division,
 				season,
-				coach: null,
+				coach: headCoach(id, Number(season), null),
 				conference: null,
 				rank: null,
 				overall: {
@@ -1741,7 +1766,7 @@ function getTeamRaw(
 				sport,
 				division,
 				season,
-				coach: t.coach || null,
+				coach: headCoach(id, Number(season), t.coach),
 				conference: displayConference(fixedConf || t.conference_name),
 				rank: rankOf(t.rank),
 				overall: { wins: num(t.wins), losses: num(t.losses) },
