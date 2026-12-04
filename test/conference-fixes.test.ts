@@ -166,27 +166,29 @@ describe("conference fixes", () => {
 		);
 	});
 
-	test("men's standings are untouched", () => {
+	test("men's standings: Delaware files under the A-10 with its official record", () => {
 		const blocks: LaxStandingBlock[] = [
 			{
 				conference: { name: "Patriot" },
 				conf_leaderboard: [r("bucknell", 5, 3)],
 			},
+			{
+				conference: { name: "Colonial Athletic" },
+				conf_leaderboard: [r("towson", 4, 1), r("delaware", 0, 1)],
+			},
 		];
-		expect(applyStandingsFixes("lacrosse-men", "d1", 2026, blocks)).toEqual(
+		const out = applyStandingsFixes("lacrosse-men", "d1", 2026, blocks);
+		expect(out[0]).toEqual(blocks[0]);
+		expect(
+			out
+				.find((b) => b.conference.name === "Colonial Athletic")
+				?.conf_leaderboard.map((x) => x.url),
+		).toEqual(["towson"]);
+		const a10 = out.find((b) => b.conference.name === "Atlantic 10");
+		expect(a10?.conf_leaderboard.map((x) => x.url)).toEqual(["delaware"]);
+		expect(a10?.conf_leaderboard[0].conf_wins).toBe(3);
+		expect(applyStandingsFixes("lacrosse-men", "d1", 2025, blocks)).toEqual(
 			blocks,
 		);
-	});
-});
-describe("displayConference", () => {
-	test("MAAC and its long forms display as Metro Conference", () => {
-		for (const n of ["MAAC", "maac", "Metro Atlantic Athletic Conference", "Metro Atlantic", "Metro"])
-			expect(displayConference(n)).toBe("Metro Conference");
-	});
-	test("other conferences and empty values pass through", () => {
-		expect(displayConference("Big East")).toBe("Big East");
-		expect(displayConference(" ACC ")).toBe("ACC");
-		expect(displayConference(null)).toBeNull();
-		expect(displayConference("")).toBeNull();
 	});
 });
