@@ -816,7 +816,10 @@ export async function lookupTeam(
 	// Discontinued programs are off the list but their past seasons still load.
 	return (
 		resolve(indexTeams(teams), idOrName) ??
-		(idOrName in DEFUNCT_PROGRAMS ? idOrName : null)
+		(idOrName in DEFUNCT_PROGRAMS &&
+		idOrName.endsWith("-w") === (sport === "lacrosse-women")
+			? idOrName
+			: null)
 	);
 }
 
