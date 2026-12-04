@@ -25,7 +25,7 @@ import {
 	type StoredRosterBio,
 } from "./rosterbio";
 import { teamSchoolSchedule } from "./schoolschedule";
-import { headCoach, programActive } from "./teamFixes";
+import { DEFUNCT_PROGRAMS, headCoach, programActive } from "./teamFixes";
 import {
 	getSchoolStats,
 	refreshSchoolStats,
@@ -813,7 +813,11 @@ export async function lookupTeam(
 	idOrName: string,
 ): Promise<string | null> {
 	const { data: teams } = await getTeams(sport, division);
-	return resolve(indexTeams(teams), idOrName);
+	// Discontinued programs are off the list but their past seasons still load.
+	return (
+		resolve(indexTeams(teams), idOrName) ??
+		(idOrName in DEFUNCT_PROGRAMS ? idOrName : null)
+	);
 }
 
 const EMPTY_STATS: V1RosterPlayer["stats"] = {
@@ -1702,7 +1706,7 @@ function getNcaaSeasonTeam(
 				sport,
 				division,
 				season,
-				coach: null,
+				coach: headCoach(id, Number(season), null),
 				conference: null,
 				rank: null,
 				overall: {
