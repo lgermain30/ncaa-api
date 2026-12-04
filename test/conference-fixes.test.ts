@@ -24,6 +24,9 @@ describe("conference fixes", () => {
 		expect(conferenceFix("hamline-w", 2026)).toBe("WIAC");
 		expect(conferenceFix("hamline-w", 2025)).toBeNull();
 		expect(conferenceFix("bucknell")).toBeNull();
+		expect(conferenceFix("delaware", 2025)).toBeNull();
+		expect(conferenceFix("delaware", 2026)).toBe("Atlantic 10");
+		expect(conferenceFix("delaware-w", 2026)).toBe("Atlantic Sun");
 	});
 
 	test("women DI 2026: drops NE10, adds Big 12, moves New Haven to NEC", () => {

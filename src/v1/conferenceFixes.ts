@@ -2,6 +2,8 @@
  * Corrections for lax.com conference data, which lags realignment: it omits
  * the Big 12 and WIAC women's leagues, files New Haven under the DII NE10 in
  * the women's DI standings, and keeps Hamline/Saint Benedict in the MWLC.
+ * Delaware left the CAA after 2025: men to the Atlantic 10, women to the ASUN
+ * (atlantic10.com 2026 standings, bluehens.com).
  * Sources: big12sports.com, northeastconference.org, wiacsports.com, saa-sports.com standings.
  */
 
@@ -15,6 +17,8 @@ export const TEAM_CONFERENCE_FIXES: Record<string, Fix> = {
 	"florida-w": { conference: "Big 12", division: "d1", from: 2026 },
 	"sdstate-w": { conference: "Big 12", division: "d1", from: 2026 },
 	"ucdavis-w": { conference: "Big 12", division: "d1", from: 2026 },
+	delaware: { conference: "Atlantic 10", division: "d1", from: 2026 },
+	"delaware-w": { conference: "Atlantic Sun", division: "d1", from: 2026 },
 	"new-haven-w": {
 		conference: "Northeast Conference",
 		division: "d1",
