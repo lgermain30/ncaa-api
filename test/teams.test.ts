@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { resetStore, upsertDetail, upsertGame } from "../src/store";
 import {
 	laxDivision,
 	matchKeys,
@@ -10,8 +11,8 @@ import {
 	type V1TeamGame,
 	verifySchedule,
 	withGamesPlayed,
+	withNcaaResult,
 } from "../src/v1/teams";
-import { resetStore, upsertDetail, upsertGame } from "../src/store";
 import type { V1Game } from "../src/v1/types";
 
 const laxGame = (
@@ -267,5 +268,54 @@ describe("games played from stored box scores", () => {
 		expect(r[3].gamesPlayed).toBeNull();
 		const none = await withGamesPlayed({ ...team, season: "2019" });
 		expect(none.roster[0].gamesPlayed).toBeNull();
+	});
+});
+
+describe("withNcaaResult", () => {
+	const side = (seoName: string, score: number | null) =>
+		({ seoName, name: seoName, shortName: seoName, score }) as V1Game["home"];
+	const game = (state: string, home: number | null, away: number | null) =>
+		({
+			status: { state },
+			home: side("notre-dame", home),
+			away: side("albany-ny", away),
+		}) as unknown as V1Game;
+	const row = {
+		date: "2024-05-12",
+		time: "05:00 PM",
+		opponent: {
+			id: "albany",
+			name: "Albany",
+			seoName: "albany-ny",
+			rank: null,
+		},
+		home: true,
+		final: false,
+		score: null,
+		result: null,
+		playoff: null,
+	};
+
+	test("fills a played game lax.com never finalized", () => {
+		const g = game("final", 14, 9);
+		const out = withNcaaResult(row, g, g.away);
+		expect(out.final).toBe(true);
+		expect(out.score).toEqual({ us: 14, them: 9 });
+		expect(out.result).toBe("W");
+	});
+
+	test("keeps lax.com results and unplayed games", () => {
+		const done = {
+			...row,
+			final: true,
+			score: { us: 13, them: 9 },
+			result: "W" as const,
+		};
+		const g = game("final", 14, 9);
+		expect(withNcaaResult(done, g, g.away)).toBe(done);
+		const pre = game("pre", null, null);
+		expect(withNcaaResult(row, pre, pre.away)).toBe(row);
+		const zero = game("final", 0, 0);
+		expect(withNcaaResult(row, zero, zero.away)).toBe(row);
 	});
 });
