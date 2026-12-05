@@ -25,13 +25,13 @@ import {
 	type StoredRosterBio,
 } from "./rosterbio";
 import { teamSchoolSchedule } from "./schoolschedule";
-import { DEFUNCT_PROGRAMS, headCoach, programActive } from "./teamFixes";
 import {
 	getSchoolStats,
 	refreshSchoolStats,
 	type StoredSchoolStats,
 } from "./schoolstats";
 import type { Served } from "./service";
+import { DEFUNCT_PROGRAMS, headCoach, programActive } from "./teamFixes";
 import type { V1Game } from "./types";
 import {
 	getWebSeason,
@@ -1158,7 +1158,7 @@ async function withNcaaGames(team: V1TeamDetail): Promise<V1TeamDetail> {
 			seoName = us.seoName || null;
 		}
 		schedule.push({
-			...g,
+			...withNcaaResult(g, match.game, match.them),
 			opponent: {
 				...g.opponent,
 				seoName: match.them.seoName || g.opponent.seoName,
@@ -1167,6 +1167,29 @@ async function withNcaaGames(team: V1TeamDetail): Promise<V1TeamDetail> {
 		});
 	}
 	return { ...team, seoName, schedule };
+}
+
+/**
+ * lax.com sometimes never marks a played game final (e.g. Notre Dame v
+ * Albany, 2024 NCAA first round), so its row shows only a date. Fill the
+ * result from the stored NCAA final; lax.com results that exist are kept.
+ */
+export function withNcaaResult(
+	g: V1TeamGame,
+	game: V1Game,
+	them: GameSide,
+): V1TeamGame {
+	if (g.final && g.score) return g;
+	if (game.status.state !== "final") return g;
+	const us = them === game.home ? game.away : game.home;
+	if (us.score === null || them.score === null) return g;
+	if (us.score === 0 && them.score === 0) return g;
+	return {
+		...g,
+		final: true,
+		score: { us: us.score, them: them.score },
+		result: us.score > them.score ? "W" : us.score < them.score ? "L" : "T",
+	};
 }
 
 async function verifyAgainstStore(
