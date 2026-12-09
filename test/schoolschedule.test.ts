@@ -5,6 +5,7 @@ import {
 	officialEvents,
 	opponentName,
 	parseClassicSchedule,
+	parseJsonLdSchedule,
 	parseNuxtSchedule,
 	patchFrom,
 } from "../src/v1/schoolschedule";
@@ -135,21 +136,152 @@ describe("school schedule", () => {
 				ev("2027-01-30", "Saint Joseph's (Scrimmage)"),
 				ev("2027-02-06", "Drexel"),
 				ev("2027-02-01", "Exhibition vs. Team USA"),
+				ev("2027-05-02", "Patriot League - Quarterfinals"),
+				ev("2027-05-06", "Big Ten Tournament"),
+				ev("2027-05-07", "Ivy League"),
+				ev("2027-05-13", "NCAA - First Round"),
+				ev("2027-05-04", "TBA"),
+				ev("2027-05-06", "TBD"),
+				ev("2027-05-09", "Fairfield (First Round)"),
 			],
 			"2027",
 		);
-		expect(kept.map((e) => e.opponent)).toEqual(["Drexel", "Georgetown"]);
+		expect(kept.map((e) => e.opponent)).toEqual([
+			"Drexel",
+			"Georgetown",
+			"Fairfield (First Round)",
+		]);
 		expect(opponentName("#10/#7 Ohio State (Homecoming)")).toBe("Ohio State");
 		expect(opponentName("No. 3 Duke *")).toBe("Duke");
 		expect(opponentName("RV University at Albany")).toBe(
 			"University at Albany",
 		);
 	});
+
+	test("parses JSON-LD schedules from Sidearm Vue arrays and WMT @graph", () => {
+		const sidearmVue = `<script type="application/ld+json">${JSON.stringify([
+			{
+				"@type": "SportsEvent",
+				name: "George Mason University Vs Longwood",
+				startDate: "2027-02-07T14:00:00",
+				location: { name: "George Mason Stadium" },
+			},
+			{
+				"@type": "SportsEvent",
+				name: "George Mason University At Howard",
+				startDate: "2027-02-28T00:00:00",
+				location: { name: "Washington, D.C." },
+			},
+		])}</script>`;
+		expect(parseJsonLdSchedule(sidearmVue, "2027")).toEqual([
+			{
+				date: "2027-02-07",
+				time: "2:00 PM",
+				tv: null,
+				venue: "George Mason Stadium",
+				at: "H",
+				opponent: "Longwood",
+			},
+			{
+				date: "2027-02-28",
+				time: null,
+				tv: null,
+				venue: "Washington, D.C.",
+				at: "A",
+				opponent: "Howard",
+			},
+		]);
+		expect(parseJsonLdSchedule(sidearmVue, "2026")).toBeNull();
+
+		const wmtGraph = `<script type="application/ld+json">${JSON.stringify({
+			"@graph": [
+				{
+					"@type": "SportsEvent",
+					name: "Clemson vs. Florida State",
+					startDate: "2027-04-22T23:00:00.000000Z",
+					eventSchedule: {
+						startDate: "2027-04-22",
+						startTime: "19:00:00",
+						scheduleTimezone: "America/New_York",
+					},
+					location: { name: "Clemson, S.C." },
+				},
+				{
+					"@type": "Event",
+					name: "Clemson at Florida",
+					startDate: "2027-02-10T18:00:00.000000Z",
+					eventSchedule: {
+						startDate: "2027-02-10",
+						startTime: "13:00:00",
+						scheduleTimezone: "America/New_York",
+					},
+					location: { name: "Gainesville, Fla." },
+				},
+				{
+					"@type": "Event",
+					name: "Clemson vs. Florida State",
+					startDate: "2027-04-22T23:00:00.000000Z",
+					eventSchedule: {
+						startDate: "2027-04-22",
+						startTime: "19:00:00",
+						scheduleTimezone: "America/New_York",
+					},
+					location: { name: "Clemson, S.C." },
+				},
+			],
+		})}</script>`;
+		expect(parseJsonLdSchedule(wmtGraph)).toEqual([
+			{
+				date: "2027-04-22",
+				time: "7:00 PM",
+				tv: null,
+				venue: "Clemson, S.C.",
+				at: "H",
+				opponent: "Florida State",
+			},
+			{
+				date: "2027-02-10",
+				time: "1:00 PM",
+				tv: null,
+				venue: "Gainesville, Fla.",
+				at: "A",
+				opponent: "Florida",
+			},
+		]);
+	});
 });
 
 describe("posted schedules", () => {
 	test("fill games the school's page doesn't list yet", async () => {
 		const { withPostedSchedule } = await import("../src/v1/postedschedules");
+		const table = {
+			"lacrosse-men:sample:2027": [
+				{
+					date: "2027-02-06",
+					time: null,
+					tv: null,
+					venue: null,
+					at: "H" as const,
+					opponent: "Bryant",
+				},
+				{
+					date: "2027-03-20",
+					time: null,
+					tv: null,
+					venue: "St. Anne's-Belfield",
+					at: "N" as const,
+					opponent: "North Carolina",
+				},
+				{
+					date: "2027-03-27",
+					time: null,
+					tv: null,
+					venue: null,
+					at: "H" as const,
+					opponent: "Rutgers",
+				},
+			],
+		};
 		const site = [
 			{
 				date: "2027-03-27",
@@ -161,15 +293,15 @@ describe("posted schedules", () => {
 			},
 		];
 		const all = officialEvents(
-			withPostedSchedule("lacrosse-men", "ohio-state", "2027", site),
+			withPostedSchedule("lacrosse-men", "sample", "2027", site, table),
 			"2027",
 		);
-		expect(all.length).toBe(13);
+		expect(all.length).toBe(3);
 		expect(all[0].opponent).toBe("Bryant");
 		expect(all.find((e) => e.date === "2027-03-27")?.tv).toBe("BTN+");
 		expect(all.find((e) => e.date === "2027-03-20")?.at).toBe("N");
-		expect(withPostedSchedule("lacrosse-men", "syracuse", "2027", [])).toEqual(
-			[],
-		);
+		expect(
+			withPostedSchedule("lacrosse-men", "syracuse", "2027", [], table),
+		).toEqual([]);
 	});
 });

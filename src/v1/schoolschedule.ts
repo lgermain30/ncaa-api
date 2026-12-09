@@ -44,7 +44,8 @@ export interface StoredSchoolSchedule {
 		| "sidearm_classic"
 		| "wmt_api"
 		| "presto"
-		| "presto_rss";
+		| "presto_rss"
+		| "json_ld";
 	season: string;
 	events: SchoolEvent[];
 }
@@ -361,6 +362,112 @@ export function parsePrestoSchedule(
 	return events.length ? events : null;
 }
 
+function format24hTime(raw: string): string | null {
+	const m = clean(raw).match(/^(\d{2}):(\d{2})(?::\d{2})?$/);
+	if (!m) return null;
+	const hh = Number(m[1]);
+	const mm = Number(m[2]);
+	if (hh === 0 && mm === 0) return null;
+	const period = hh >= 12 ? "PM" : "AM";
+	const h12 = hh % 12 || 12;
+	return `${h12}:${pad2(mm)} ${period}`;
+}
+
+/**
+ * Schema.org Event/SportsEvent JSON-LD arrays (Sidearm Vue pages whose
+ * `.sidearm-schedule-game` rows are client-rendered, and WMT pages whose
+ * `@graph` holds the full slate without a `schedule-N` id).
+ */
+export function parseJsonLdSchedule(
+	html: string,
+	season?: string,
+): SchoolEvent[] | null {
+	const startBound = season ? `${Number(season) - 1}-07-01` : null;
+	const endBound = season ? `${season}-06-30` : null;
+	const events: SchoolEvent[] = [];
+	const seen = new Set<string>();
+	for (const m of html.matchAll(
+		/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
+	)) {
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(m[1]);
+		} catch {
+			continue;
+		}
+		const items: unknown[] = Array.isArray(parsed)
+			? parsed
+			: parsed &&
+					typeof parsed === "object" &&
+					Array.isArray((parsed as Record<string, unknown>)["@graph"])
+				? ((parsed as Record<string, unknown>)["@graph"] as unknown[])
+				: [parsed];
+		for (const raw of items) {
+			if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+			const o = raw as Record<string, unknown>;
+			const typ = o["@type"];
+			const types = Array.isArray(typ) ? typ : [typ];
+			if (!types.some((t) => t === "Event" || t === "SportsEvent")) continue;
+			const title = clean(o.name) || clean(o.description);
+			const match = title.match(/\s+(vs\.?|at)\s+(.+)$/i);
+			if (!match) continue;
+			const at: SchoolEvent["at"] = /^at$/i.test(match[1]) ? "A" : "H";
+			const opponent = clean(match[2]);
+			if (!opponent) continue;
+
+			const sched =
+				o.eventSchedule && typeof o.eventSchedule === "object"
+					? (o.eventSchedule as Record<string, unknown>)
+					: null;
+			let date: string | null = null;
+			let time: string | null = null;
+			const schedDate = clean(sched?.startDate).slice(0, 10);
+			if (/^\d{4}-\d{2}-\d{2}$/.test(schedDate)) {
+				date = schedDate;
+				time = format24hTime(clean(sched?.startTime));
+			} else {
+				const start = clean(o.startDate);
+				if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(start)) {
+					if (/Z|[+-]\d{2}:?\d{2}$/.test(start)) {
+						const lp = localParts(
+							start,
+							clean(sched?.scheduleTimezone) || "America/New_York",
+						);
+						if (lp) {
+							date = lp.date;
+							time = lp.time;
+						}
+					} else {
+						date = start.slice(0, 10);
+						time = format24hTime(start.slice(11, 19));
+					}
+				} else if (/^\d{4}-\d{2}-\d{2}$/.test(start)) {
+					date = start;
+				}
+			}
+			if (!date) continue;
+			if (startBound && endBound && (date < startBound || date > endBound))
+				continue;
+			const key = `${date}|${opponent.toLowerCase()}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			const loc =
+				o.location && typeof o.location === "object"
+					? (o.location as Record<string, unknown>)
+					: null;
+			events.push({
+				date,
+				time,
+				tv: null,
+				venue: clean(loc?.name) || null,
+				at,
+				opponent,
+			});
+		}
+	}
+	return events.length ? events : null;
+}
+
 export function parseScheduleHtml(
 	html: string,
 	season: string,
@@ -368,7 +475,9 @@ export function parseScheduleHtml(
 	const nuxt = parseNuxtSchedule(html);
 	if (nuxt) return { source: "sidearm_nuxt", events: nuxt };
 	const classic = parseClassicSchedule(html, season);
-	return classic ? { source: "sidearm_classic", events: classic } : null;
+	if (classic) return { source: "sidearm_classic", events: classic };
+	const jsonLd = parseJsonLdSchedule(html, season);
+	return jsonLd ? { source: "json_ld", events: jsonLd } : null;
 }
 
 export async function fetchSchoolSchedule(
@@ -446,27 +555,36 @@ async function fetchWmtSchedule(
 			if (!title.includes(season) && !title.includes(prevSeasonSlug(season)))
 				continue;
 			const id = html.match(/"schedule-(\d+)"/)?.[1];
-			if (!id) continue;
-			const tz =
-				html.match(/scheduleTimezone":"([A-Za-z_/]+)"/)?.[1] ??
-				"America/New_York";
-			const url = `https://${host}/website-api/schedule-events?filter%5Bschedule_id%5D=${id}&per_page=200&sort=datetime`;
-			let rows: WmtEvent[];
-			try {
-				const res = await upstreamFetch(url, { retries: 0, timeoutMs: 20000 });
-				schoolScheduleStats.fetched++;
-				if (!res.ok) continue;
-				rows = ((await res.json()) as { data?: WmtEvent[] }).data ?? [];
-			} catch (err) {
-				schoolScheduleStats.errors++;
-				schoolScheduleStats.lastError =
-					err instanceof Error ? err.message : String(err);
-				continue;
+			if (id) {
+				const tz =
+					html.match(/scheduleTimezone":"([A-Za-z_/]+)"/)?.[1] ??
+					"America/New_York";
+				const url = `https://${host}/website-api/schedule-events?filter%5Bschedule_id%5D=${id}&per_page=200&sort=datetime`;
+				let rows: WmtEvent[] = [];
+				try {
+					const res = await upstreamFetch(url, {
+						retries: 0,
+						timeoutMs: 20000,
+					});
+					schoolScheduleStats.fetched++;
+					if (res.ok)
+						rows = ((await res.json()) as { data?: WmtEvent[] }).data ?? [];
+				} catch (err) {
+					schoolScheduleStats.errors++;
+					schoolScheduleStats.lastError =
+						err instanceof Error ? err.message : String(err);
+				}
+				const events = wmtEventsToSchool(rows, tz);
+				if (events) {
+					schoolScheduleStats.parsed++;
+					return { host, url, season, source: "wmt_api", events };
+				}
 			}
-			const events = wmtEventsToSchool(rows, tz);
-			if (!events) continue;
-			schoolScheduleStats.parsed++;
-			return { host, url, season, source: "wmt_api", events };
+			const jsonLd = parseJsonLdSchedule(html, season);
+			if (jsonLd) {
+				schoolScheduleStats.parsed++;
+				return { host, url: page, season, source: "json_ld", events: jsonLd };
+			}
 		}
 	}
 	return null;
@@ -762,6 +880,13 @@ export function withSchoolScheduleBoard(games: V1Game[]): Promise<V1Game[]> {
 /** Fall ball, alumni games and scrimmages share the page with the season. */
 const NOT_OFFICIAL = /\b(scrimmage|exhibition|alumni|alumnae|play day)\b/i;
 
+/** TBD postseason rounds and bare conference names without an actual opponent. */
+const TOURNAMENT_PLACEHOLDER =
+	/\b(tournament|championships?|quarterfinals?|semifinals?|first round|second round|final four|finals?)\b/i;
+
+const PLACEHOLDER_OPPONENT =
+	/^(tba|tbd|america east|acc|asun|atlantic 10|atlantic sun|big 12|big east|big south|big ten|caa|ivy league|maac|mac|metro|ncaa|nec|northeast|patriot league|socon)(\s+(conference|league))?$/i;
+
 /** "#10/#7 Princeton (Senior Day)" -> "Princeton". */
 export function opponentName(raw: string): string {
 	return clean(
@@ -779,13 +904,20 @@ export function officialEvents(
 	season: string,
 ): SchoolEvent[] {
 	return events
-		.filter(
-			(e) =>
-				e.date >= `${season}-01-01` &&
-				e.date <= `${season}-06-30` &&
-				!NOT_OFFICIAL.test(e.opponent) &&
-				!!opponentName(e.opponent),
-		)
+		.filter((e) => {
+			if (
+				e.date < `${season}-01-01` ||
+				e.date > `${season}-06-30` ||
+				NOT_OFFICIAL.test(e.opponent)
+			)
+				return false;
+			const opp = opponentName(e.opponent);
+			return (
+				!!opp &&
+				!TOURNAMENT_PLACEHOLDER.test(opp) &&
+				!PLACEHOLDER_OPPONENT.test(opp)
+			);
+		})
 		.sort((a, b) => a.date.localeCompare(b.date));
 }
 
