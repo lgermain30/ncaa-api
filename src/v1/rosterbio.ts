@@ -56,10 +56,10 @@ export function bioIsFresh(
 		(stored.data && !behindRollover(stored.data) ? REFRESH_MS : MISS_REFRESH_MS)
 	);
 }
-/** Current roster still from an older season: check daily for next season's roster. */
+/** Current roster still from an older or unknown season: check daily for next season's roster. */
 function behindRollover(data: unknown): boolean {
 	const s = (data as Partial<StoredRosterBio>).season;
-	return !!s && s < currentRosterSeason();
+	return s === null || (!!s && s < currentRosterSeason());
 }
 /** Bios stored before `previousSchool` was parsed are refetched once. */
 function hasPreviousSchoolField(data: unknown): boolean {
@@ -372,13 +372,30 @@ export function parsePresto(html: string): BioPlayer[] | null {
 	return players.length ? players : null;
 }
 
-/** Roster year from the page title ("2027 Men's Lacrosse Roster") or the Sidearm season object. */
+/** Roster year from the page title ("2027 Men's Lacrosse Roster"), heading/selected season option, or the Sidearm Nuxt season object. */
 export function parseRosterSeason(html: string): string | null {
+	const seasonFrom = (s: string) => {
+		const academic = s.match(/\b(20\d\d)-(\d\d)\b/);
+		if (academic) return `${academic[1].slice(0, 2)}${academic[2]}`;
+		return s.match(/\b(20\d\d)\b/)?.[1] ?? null;
+	};
 	const t = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? "";
-	const academic = t.match(/\b(20\d\d)-(\d\d)\b/);
-	if (academic) return `${academic[1].slice(0, 2)}${academic[2]}`;
-	const title = t.match(/\b(20\d\d)\b/);
-	if (title) return title[1];
+	const fromTitle = seasonFrom(t);
+	if (fromTitle) return fromTitle;
+	const heading = html.match(
+		/<h[12][^>]*>([^<]*\broster\b[^<]*)<\/h[12]>/i,
+	)?.[1];
+	if (heading) {
+		const fromHeading = seasonFrom(heading);
+		if (fromHeading) return fromHeading;
+	}
+	const selected = html.match(
+		/<option\b[^>]*\bselected\b[^>]*>([^<]*\broster\b[^<]*)</i,
+	)?.[1];
+	if (selected) {
+		const fromSelected = seasonFrom(selected);
+		if (fromSelected) return fromSelected;
+	}
 	const m = html.match(
 		/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/,
 	);
@@ -522,6 +539,30 @@ const HOST_ALIASES: Record<string, string> = {
 	"quinnipiacbobcats.com": "gobobcats.com",
 	"gobonnies.sbu.edu": "gobonnies.com",
 	"sundevils.com": "thesundevils.com",
+	"athletics.anselm.edu": "saintanselmhawks.com",
+	"athletics.findlay.edu": "findlayoilers.com",
+	"cms.amherst.edu": "athletics.amherst.edu",
+	"amherst.edu": "athletics.amherst.edu",
+	"bates.edu": "gobatesbobcats.com",
+	"beloit.edu": "beloitcollegeathletics.com",
+	"calvin.edu": "calvinknights.com",
+	"carthage.edu": "athletics.carthage.edu",
+	"colby.edu": "colbyathletics.com",
+	"depauw.edu": "depauwtigers.com",
+	"dickinson.edu": "dickinsonathletics.com",
+	"dbq.edu": "udspartans.com",
+	"hope.edu": "athletics.hope.edu",
+	"illinoistech.prestosports.com": "illinoistechathletics.com",
+	"middlebury.edu": "athletics.middlebury.edu",
+	"athletics.morrisville.edu": "morrisvillemustangs.com",
+	"wildcats.randolphcollege.edu": "randolphwildcats.com",
+	"thomas.prestosports.com": "athletics.thomas.edu",
+	"utica.edu": "uticapioneers.com",
+	"williams.prestosports.com": "ephsports.williams.edu",
+	"vwcathletics.com": "vwuathletics.com",
+	"vwcjump.prestosports.com": "vwuathletics.com",
+	"bethany.prestosports.com": "bethanybison.com",
+	"athletics.wheatoncollege.edu": "wheatoncollegelyons.com",
 };
 
 export async function resolveHost(host: string): Promise<string> {
