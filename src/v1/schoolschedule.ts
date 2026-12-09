@@ -870,11 +870,13 @@ export function withSchoolScheduleBoard(games: V1Game[]): Promise<V1Game[]> {
 	);
 }
 
-/** Fall ball, alumni games, scrimmages, and TBD tournament placeholders share the page with the season. */
-const NOT_OFFICIAL =
-	/\b(scrimmage|exhibition|alumni|alumnae|play day|tournament|championships?|quarterfinals?|semifinals?|first round|second round|final four|finals?)\b/i;
+/** Fall ball, alumni games and scrimmages share the page with the season. */
+const NOT_OFFICIAL = /\b(scrimmage|exhibition|alumni|alumnae|play day)\b/i;
 
-/** Bare conference or TBD placeholder rows without an actual opponent. */
+/** TBD postseason rounds and bare conference names without an actual opponent. */
+const TOURNAMENT_PLACEHOLDER =
+	/\b(tournament|championships?|quarterfinals?|semifinals?|first round|second round|final four|finals?)\b/i;
+
 const PLACEHOLDER_OPPONENT =
 	/^(tba|tbd|america east|acc|asun|atlantic 10|atlantic sun|big 12|big east|big south|big ten|caa|ivy league|maac|mac|metro|ncaa|nec|northeast|patriot league|socon)(\s+(conference|league))?$/i;
 
@@ -903,7 +905,11 @@ export function officialEvents(
 			)
 				return false;
 			const opp = opponentName(e.opponent);
-			return !!opp && !PLACEHOLDER_OPPONENT.test(opp);
+			return (
+				!!opp &&
+				!TOURNAMENT_PLACEHOLDER.test(opp) &&
+				!PLACEHOLDER_OPPONENT.test(opp)
+			);
 		})
 		.sort((a, b) => a.date.localeCompare(b.date));
 }

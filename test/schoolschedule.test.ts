@@ -142,10 +142,15 @@ describe("school schedule", () => {
 				ev("2027-05-13", "NCAA - First Round"),
 				ev("2027-05-04", "TBA"),
 				ev("2027-05-06", "TBD"),
+				ev("2027-05-09", "Fairfield (First Round)"),
 			],
 			"2027",
 		);
-		expect(kept.map((e) => e.opponent)).toEqual(["Drexel", "Georgetown"]);
+		expect(kept.map((e) => e.opponent)).toEqual([
+			"Drexel",
+			"Georgetown",
+			"Fairfield (First Round)",
+		]);
 		expect(opponentName("#10/#7 Ohio State (Homecoming)")).toBe("Ohio State");
 		expect(opponentName("No. 3 Duke *")).toBe("Duke");
 		expect(opponentName("RV University at Albany")).toBe(
