@@ -173,7 +173,7 @@ describe("school schedule", () => {
 				location: { name: "Washington, D.C." },
 			},
 		])}</script>`;
-		expect(parseJsonLdSchedule(sidearmVue)).toEqual([
+		expect(parseJsonLdSchedule(sidearmVue, "2027")).toEqual([
 			{
 				date: "2027-02-07",
 				time: "2:00 PM",
@@ -191,6 +191,7 @@ describe("school schedule", () => {
 				opponent: "Howard",
 			},
 		]);
+		expect(parseJsonLdSchedule(sidearmVue, "2026")).toBeNull();
 
 		const wmtGraph = `<script type="application/ld+json">${JSON.stringify({
 			"@graph": [

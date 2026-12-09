@@ -378,7 +378,12 @@ function format24hTime(raw: string): string | null {
  * `.sidearm-schedule-game` rows are client-rendered, and WMT pages whose
  * `@graph` holds the full slate without a `schedule-N` id).
  */
-export function parseJsonLdSchedule(html: string): SchoolEvent[] | null {
+export function parseJsonLdSchedule(
+	html: string,
+	season?: string,
+): SchoolEvent[] | null {
+	const startBound = season ? `${Number(season) - 1}-07-01` : null;
+	const endBound = season ? `${season}-06-30` : null;
 	const events: SchoolEvent[] = [];
 	const seen = new Set<string>();
 	for (const m of html.matchAll(
@@ -441,6 +446,8 @@ export function parseJsonLdSchedule(html: string): SchoolEvent[] | null {
 				}
 			}
 			if (!date) continue;
+			if (startBound && endBound && (date < startBound || date > endBound))
+				continue;
 			const key = `${date}|${opponent.toLowerCase()}`;
 			if (seen.has(key)) continue;
 			seen.add(key);
@@ -469,7 +476,7 @@ export function parseScheduleHtml(
 	if (nuxt) return { source: "sidearm_nuxt", events: nuxt };
 	const classic = parseClassicSchedule(html, season);
 	if (classic) return { source: "sidearm_classic", events: classic };
-	const jsonLd = parseJsonLdSchedule(html);
+	const jsonLd = parseJsonLdSchedule(html, season);
 	return jsonLd ? { source: "json_ld", events: jsonLd } : null;
 }
 
@@ -573,7 +580,7 @@ async function fetchWmtSchedule(
 					return { host, url, season, source: "wmt_api", events };
 				}
 			}
-			const jsonLd = parseJsonLdSchedule(html);
+			const jsonLd = parseJsonLdSchedule(html, season);
 			if (jsonLd) {
 				schoolScheduleStats.parsed++;
 				return { host, url: page, season, source: "json_ld", events: jsonLd };
