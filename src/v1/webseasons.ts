@@ -129,12 +129,20 @@ export async function ingestWebSeasons(body: {
 	seasons?: unknown[];
 }): Promise<{ upserted: number; skipped: number }> {
 	const all = body.seasons ?? [];
-	const seasons = all
-		.map(normalizeWebSeason)
-		.filter(
-			(s): s is WebSeason =>
-				s !== null && (s.games.length > 0 || s.players.length > 0),
-		);
+	const seasons: WebSeason[] = [];
+	for (const s of all.map(normalizeWebSeason)) {
+		if (!s) continue;
+		if (s.games.length > 0 || s.players.length > 0) {
+			seasons.push(s);
+			continue;
+		}
+		// An empty season clears one sent before (rows the site removed, e.g.
+		// a men's roster misfiled as women's); it never creates a new one.
+		const key = webSeasonKey(s.sport, s.season, s.slug);
+		if (await getLaxSeason<WebSeason>(key)) {
+			await upsertLaxSeason(key, s);
+		}
+	}
 	for (const s of seasons) {
 		await upsertLaxSeason(webSeasonKey(s.sport, s.season, s.slug), s);
 		const index = await getLaxSeason<string[]>(webIndexKey(s.sport, s.slug));
