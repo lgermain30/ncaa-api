@@ -130,18 +130,15 @@ export async function ingestWebSeasons(body: {
 }): Promise<{ upserted: number; skipped: number }> {
 	const all = body.seasons ?? [];
 	const seasons: WebSeason[] = [];
-	for (const s of all.map(normalizeWebSeason)) {
+	let cleared = 0;
+	for (const raw of all) {
+		const s = normalizeWebSeason(raw);
 		if (!s) continue;
 		if (s.games.length > 0 || s.players.length > 0) {
 			seasons.push(s);
 			continue;
 		}
-		// An empty season clears one sent before (rows the site removed, e.g.
-		// a men's roster misfiled as women's); it never creates a new one.
-		const key = webSeasonKey(s.sport, s.season, s.slug);
-		if (await getLaxSeason<WebSeason>(key)) {
-			await upsertLaxSeason(key, s);
-		}
+		if (isExplicitlyEmpty(raw) && (await clearWebSeason(s))) cleared++;
 	}
 	for (const s of seasons) {
 		await upsertLaxSeason(webSeasonKey(s.sport, s.season, s.slug), s);
@@ -152,7 +149,37 @@ export async function ingestWebSeasons(body: {
 			await upsertLaxSeason(webIndexKey(s.sport, s.slug), [...years].sort());
 		}
 	}
-	return { upserted: seasons.length, skipped: all.length - seasons.length };
+	return {
+		upserted: seasons.length + cleared,
+		skipped: all.length - seasons.length - cleared,
+	};
+}
+
+/** Both data arrays sent and empty, so not a malformed or partial push. */
+function isExplicitlyEmpty(raw: unknown): boolean {
+	const s = raw as Record<string, unknown>;
+	return (
+		Array.isArray(s.games) &&
+		s.games.length === 0 &&
+		Array.isArray(s.players) &&
+		s.players.length === 0
+	);
+}
+
+/**
+ * An empty season clears one sent before (rows the site removed, e.g. a men's
+ * roster misfiled as women's) and drops its year; it never creates one.
+ */
+async function clearWebSeason(s: WebSeason): Promise<boolean> {
+	const key = webSeasonKey(s.sport, s.season, s.slug);
+	if (!(await getLaxSeason<WebSeason>(key))) return false;
+	await upsertLaxSeason(key, s);
+	const index = await getLaxSeason<string[]>(webIndexKey(s.sport, s.slug));
+	const years = (index?.data ?? []).filter((y) => y !== s.season);
+	if (years.length !== (index?.data ?? []).length) {
+		await upsertLaxSeason(webIndexKey(s.sport, s.slug), years);
+	}
+	return true;
 }
 
 export async function getWebSeason(
