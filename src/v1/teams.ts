@@ -1704,7 +1704,8 @@ function getNcaaSeasonTeam(
 				await settle(refreshSchoolStats(sport, id, website, season));
 			const bio = await getRosterBio(sport, id, website, season);
 			// A season nobody has anything for; a posted roster alone (preseason) is a page.
-			if (!finals.length && !web && !bio?.players.length) return null;
+			const hasWeb = !!web && (web.games.length > 0 || web.players.length > 0);
+			if (!finals.length && !hasWeb && !bio?.players.length) return null;
 			const stats = await getSchoolStats(sport, id, website, season);
 			const roster = bio?.players.length
 				? schoolRoster(bio, [])
