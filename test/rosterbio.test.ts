@@ -6,6 +6,7 @@ import {
 	matchBio,
 	normalizeHeight,
 	parseRosterHtml,
+	parseRosterSeason,
 	resolveHost,
 	rosterUrls,
 } from "../src/v1/rosterbio";
@@ -199,6 +200,31 @@ describe("roster bios: other platforms", () => {
 	it("maps wrong athletics domains to the real site", async () => {
 		expect(await resolveHost("liberty.edu")).toBe("libertyflames.com");
 		expect(await resolveHost("gobonnies.sbu.edu")).toBe("gobonnies.com");
+		expect(await resolveHost("athletics.anselm.edu")).toBe(
+			"saintanselmhawks.com",
+		);
+		expect(await resolveHost("williams.prestosports.com")).toBe(
+			"ephsports.williams.edu",
+		);
+		expect(await resolveHost("beloit.edu")).toBe("beloitcollegeathletics.com");
+	});
+
+	it("detects roster season from heading or selected option when title omits year", () => {
+		expect(
+			parseRosterSeason(
+				"<title>Long Island University Athletics</title><h2>2027 Men's Lacrosse Roster</h2>",
+			),
+		).toBe("2027");
+		expect(
+			parseRosterSeason(
+				'<title>Pomona Pitzer Athletics</title><option selected="" value="/sports/womens-lacrosse/roster/2026">2026 Women\'s Lacrosse Roster</option>',
+			),
+		).toBe("2026");
+		expect(
+			parseRosterSeason(
+				"<title>Athletics</title><h1>2026-27 Men's Lacrosse Roster</h1>",
+			),
+		).toBe("2027");
 	});
 
 	it("retries misses sooner than hits", () => {
