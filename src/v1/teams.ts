@@ -820,9 +820,7 @@ export async function lookupTeam(
 /** lax.com id of a discontinued program, from its id or NCAA seoName. */
 function defunctId(sport: Sport, idOrName: string): string | null {
 	const women = sport === "lacrosse-women";
-	const candidates = women
-		? [idOrName, `${idOrName}-w`]
-		: [idOrName.replace(/-w$/, "")];
+	const candidates = women ? [idOrName, `${idOrName}-w`] : [idOrName];
 	return (
 		candidates.find(
 			(c) => c in DEFUNCT_PROGRAMS && c.endsWith("-w") === women,
