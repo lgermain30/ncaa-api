@@ -8,13 +8,13 @@ describe("team fixes", () => {
 		expect(programActive("cabrini", 2027)).toBe(false);
 		expect(programActive("cabrini-w", 2027)).toBe(false);
 		expect(programActive("saint-rose", 2024)).toBe(true);
-	expect(programActive("saint-rose-w", 2026)).toBe(false);
-	expect(programActive("wells", 2023)).toBe(true);
-	expect(programActive("wells", 2024)).toBe(false);
-	expect(programActive("wells-w", 2024)).toBe(true);
-	expect(programActive("keystone", 2025)).toBe(false);
-	expect(programActive("keystone-w", 2023)).toBe(true);
-	expect(programActive("salisbury", 2027)).toBe(true);
+		expect(programActive("saint-rose-w", 2026)).toBe(false);
+		expect(programActive("wells", 2023)).toBe(true);
+		expect(programActive("wells", 2024)).toBe(false);
+		expect(programActive("wells-w", 2024)).toBe(true);
+		expect(programActive("keystone", 2025)).toBe(false);
+		expect(programActive("keystone-w", 2023)).toBe(true);
+		expect(programActive("salisbury", 2027)).toBe(true);
 	});
 
 	test("head coach changes apply from the season they start", () => {
