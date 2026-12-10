@@ -814,12 +814,25 @@ export async function lookupTeam(
 ): Promise<string | null> {
 	const { data: teams } = await getTeams(sport, division);
 	// Discontinued programs are off the list but their past seasons still load.
+	return resolve(indexTeams(teams), idOrName) ?? defunctId(sport, idOrName);
+}
+
+/** lax.com id of a discontinued program, from its id or NCAA seoName. */
+function defunctId(sport: Sport, idOrName: string): string | null {
+	const women = sport === "lacrosse-women";
+	const candidates = women ? [idOrName, `${idOrName}-w`] : [idOrName];
 	return (
-		resolve(indexTeams(teams), idOrName) ??
-		(idOrName in DEFUNCT_PROGRAMS &&
-		idOrName.endsWith("-w") === (sport === "lacrosse-women")
-			? idOrName
-			: null)
+		candidates.find(
+			(c) => c in DEFUNCT_PROGRAMS && c.endsWith("-w") === women,
+		) ?? null
+	);
+}
+
+/** NCAA seoName for a team no longer on the lax.com list (discontinued programs). */
+function seoNameOf(teams: V1TeamSummary[], id: string): string | null {
+	return (
+		teams.find((t) => t.id === id)?.seoName ??
+		(id in DEFUNCT_PROGRAMS ? id.replace(/-w$/, "") : null)
 	);
 }
 
@@ -1221,7 +1234,10 @@ export async function getTeam(
 ): Promise<Served<V1TeamDetail | null>> {
 	const now = defaultTeamSeason();
 	const next = await postedNextSeason(sport, id, now);
-	const season = requested ?? next ?? now;
+	// A discontinued program opens on its last season instead of a 404.
+	const last = DEFUNCT_PROGRAMS[id];
+	const season =
+		requested ?? (last && last < Number(now) ? String(last) : (next ?? now));
 	const current =
 		season < now || !programActive(id, Number(season))
 			? null
@@ -1627,7 +1643,7 @@ async function withOlderSeasons(
 	const first = Math.min(...laxYears.map(Number));
 	if (!laxYears.length || first <= FIRST_NCAA_SEASON) return laxYears;
 	const { data: teams } = await getTeams(sport, division);
-	const seoName = teams.find((t) => t.id === id)?.seoName;
+	const seoName = seoNameOf(teams, id);
 	if (!seoName) return laxYears;
 	const { data } = await cached(
 		`older:${sport}:${seoName}:${first}`,
@@ -1673,21 +1689,25 @@ function getNcaaSeasonTeam(
 		`ncaa-team:${laxDivision(sport, division)}:${id}:${season}`,
 		async () => {
 			const { data: teams } = await getTeams(sport, division);
-			const summary = teams.find((t) => t.id === id);
-			if (!summary?.seoName) return null;
+			const seo = seoNameOf(teams, id);
+			if (!seo) return null;
+			const summary = teams.find((t) => t.id === id) ?? {
+				seoName: seo,
+				name: null,
+			};
 			const finals = await listTeamFinals(
 				sport,
-				summary.seoName,
+				seo,
 				`${season}-01-01`,
 				`${season}-12-31`,
 			);
-			const web = await getWebSeason(sport, season, summary.seoName);
+			const web = await getWebSeason(sport, season, seo);
 			const ids = new Map(
 				teams.flatMap((t) => (t.seoName ? [[t.seoName, t.id] as const] : [])),
 			);
 			const idOf = (seo: string) => ids.get(seo) ?? null;
 			const schedule = mergeWebSchedule(
-				scheduleFromFinals(summary.seoName, finals, idOf),
+				scheduleFromFinals(seo, finals, idOf),
 				web,
 				idOf,
 			);
@@ -1728,8 +1748,8 @@ function getNcaaSeasonTeam(
 						}));
 			const team: V1TeamDetail = {
 				id,
-				name: summary.name,
-				seoName: summary.seoName,
+				name: summary.name ?? latest.data?.name ?? titleCase(seo),
+				seoName: seo,
 				sport,
 				division,
 				season,
@@ -1782,7 +1802,7 @@ function getTeamRaw(
 			const { data: teams } = await getTeams(sport, division);
 			const seoOf = (laxId: string | undefined) =>
 				(laxId && teams.find((x) => x.id === laxId)?.seoName) ?? null;
-			const seoName = teams.find((x) => x.id === id)?.seoName ?? null;
+			const seoName = seoNameOf(teams, id);
 			return {
 				id,
 				name: titleCase(t.name),
