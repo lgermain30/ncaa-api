@@ -1276,7 +1276,10 @@ export async function getTeam(
 		seasons:
 			nextTab && !seasons.includes(nextTab) ? [...seasons, nextTab] : seasons,
 	};
-	if (season >= now && (!team.schedule.length || laxBroken)) {
+	// Before a season starts lax.com often lists only some games (those its
+	// opponents posted), so the school's full schedule fills in the rest.
+	const preseason = !team.schedule.some((g) => g.final);
+	if (season >= now && (!team.schedule.length || laxBroken || preseason)) {
 		const school = await teamSchoolSchedule(
 			sport,
 			division,
@@ -1286,12 +1289,13 @@ export async function getTeam(
 		).catch(() => []);
 		// Results already known (stored NCAA finals) stay; the school's page adds the rest.
 		const played = team.schedule;
-		const upcoming = school.filter(
-			(g) =>
-				!played.some((p) =>
-					[p.date, ...adjacentDates(p.date)].includes(g.date),
-				),
-		);
+		// A ±1 day match (timezone drift) only counts against the same opponent.
+		const sameGame = (p: V1TeamGame, g: V1TeamGame) =>
+			p.date === g.date ||
+			(adjacentDates(p.date).includes(g.date) &&
+				((!!p.opponent.id && p.opponent.id === g.opponent.id) ||
+					p.opponent.name.toLowerCase() === g.opponent.name.toLowerCase()));
+		const upcoming = school.filter((g) => !played.some((p) => sameGame(p, g)));
 		if (upcoming.length)
 			team = {
 				...team,
