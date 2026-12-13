@@ -1293,9 +1293,8 @@ export async function getTeam(
 		const sameGame = (p: V1TeamGame, g: V1TeamGame) =>
 			p.date === g.date ||
 			(adjacentDates(p.date).includes(g.date) &&
-				(p.opponent.id
-					? p.opponent.id === g.opponent.id
-					: p.opponent.name.toLowerCase() === g.opponent.name.toLowerCase()));
+				((!!p.opponent.id && p.opponent.id === g.opponent.id) ||
+					p.opponent.name.toLowerCase() === g.opponent.name.toLowerCase()));
 		const upcoming = school.filter((g) => !played.some((p) => sameGame(p, g)));
 		if (upcoming.length)
 			team = {
