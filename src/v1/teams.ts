@@ -1276,7 +1276,10 @@ export async function getTeam(
 		seasons:
 			nextTab && !seasons.includes(nextTab) ? [...seasons, nextTab] : seasons,
 	};
-	if (season >= now && (!team.schedule.length || laxBroken)) {
+	// Before a season starts lax.com often lists only some games (those its
+	// opponents posted), so the school's full schedule fills in the rest.
+	const preseason = !team.schedule.some((g) => g.final);
+	if (season >= now && (!team.schedule.length || laxBroken || preseason)) {
 		const school = await teamSchoolSchedule(
 			sport,
 			division,
