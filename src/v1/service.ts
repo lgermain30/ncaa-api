@@ -379,7 +379,11 @@ export async function getGameById(id: string): Promise<Served<V1Game> | null> {
 export async function fetchDetails(
 	gameId: string,
 	stored?: StoredGame | null,
-): Promise<{ boxscore: V1Boxscore; plays: V1Plays } | null> {
+): Promise<{
+	boxscore: V1Boxscore;
+	plays: V1Plays;
+	stored: StoredGame | null;
+} | null> {
 	const [box, teamStats, pbp] = await Promise.all([
 		fetchLacrosseBoxscore(gameId),
 		fetchLacrosseTeamStats(gameId),
@@ -409,7 +413,7 @@ export async function fetchDetails(
 			true,
 		);
 	}
-	return { boxscore, plays };
+	return { boxscore, plays, stored: game };
 }
 
 export async function refreshDetails(
@@ -418,10 +422,9 @@ export async function refreshDetails(
 	const sem = getSemaphore(`v1:details:${gameId}`);
 	await sem.acquire();
 	try {
-		const stored = await getGame(gameId);
-		const fetched = await fetchDetails(gameId, stored);
+		const fetched = await fetchDetails(gameId);
 		if (!fetched) return null;
-		const { boxscore, plays } = fetched;
+		const { boxscore, plays, stored } = fetched;
 		await Promise.all([
 			upsertDetail(gameId, "boxscore", boxscore),
 			upsertDetail(gameId, "plays", plays),
