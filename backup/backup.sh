@@ -6,7 +6,8 @@ set -euo pipefail
 
 : "${DATABASE_URL:?}" "${R2_ENDPOINT:?}" "${R2_ACCESS_KEY_ID:?}" "${R2_SECRET_ACCESS_KEY:?}"
 BUCKET="${R2_BUCKET:-cln-db-backups}"
-PREFIX="${R2_PREFIX:-ncaa-api/}"
+PREFIX="${R2_PREFIX:-ncaa-api}"
+PREFIX="${PREFIX%/}/"
 KEEP="${KEEP:-14}"
 MIN_BYTES="${MIN_BYTES:-1000000}"
 
