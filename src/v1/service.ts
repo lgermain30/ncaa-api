@@ -352,12 +352,15 @@ export async function getGameById(id: string): Promise<Served<V1Game> | null> {
 		const division =
 			stored?.game.division ??
 			(gcAny.division !== undefined ? `d${gcAny.division}` : "");
-		const game = normalizeGame({
-			sport,
-			division,
-			gamecenter: gc,
-			previous: stored?.game ?? null,
-		});
+		const game = demoteNeverStarted(
+			normalizeGame({
+				sport,
+				division,
+				gamecenter: gc,
+				previous: stored?.game ?? null,
+			}),
+			now,
+		);
 		await upsertGame(game);
 		publishGame(stored?.game ?? null, game);
 		return { data: game, updatedAt: game.updatedAt, stale: false };
