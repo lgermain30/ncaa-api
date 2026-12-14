@@ -44,6 +44,11 @@ import {
 	verificationHistory,
 	verifyStats,
 } from "./verify";
+import {
+	getLeaderBoards,
+	ingestWebLeaders,
+	webLeadersStatus,
+} from "./webleaders";
 import { ingestWebSeasons } from "./webseasons";
 
 /*
@@ -285,13 +290,19 @@ export const v1 = new Elysia({ prefix: "/v1" })
 				"GET /v1/matchup/:id                       tale of the tape: records, per-game stats, roster averages, head-to-head since 2014",
 				"GET /v1/stream                            SSE: game.new/state/score/clock/linescore/details events; ?sport=&division=&date=&game= filters",
 				"GET /v1/news                              latest collegelacrossenews.com headlines",
+				"GET /v1/leaderboards/:sport/:division     season leader boards (website stats, lax.com team boards); ?season=YYYY",
 				"GET /v1/status                            poller / store health",
 			],
 		};
 	})
-	.get("/status", ({ set }) => {
+	.get("/status", async ({ set }) => {
 		set.headers["Cache-Control"] = "no-store";
 		return {
+			leaderboards: await webLeadersStatus(
+				LACROSSE_SPORTS,
+				LACROSSE_DIVISIONS,
+				todayEt().slice(0, 4),
+			),
 			poller: pollerStats,
 			service: serviceStats,
 			stream: { ...eventStats, lastEventId: lastEventId() },
@@ -371,6 +382,16 @@ export const v1 = new Elysia({ prefix: "/v1" })
 			return await ingestWebSeasons(body);
 		},
 		{ body: v.object({ seasons: v.optional(v.array(v.unknown())) }) },
+	)
+	// Website season leader boards (player_season rows) for the app.
+	.put(
+		"/admin/web-leaders",
+		async ({ request, body, set }) => {
+			if (!newsPushAuthorized(request)) return forbidden(set);
+			set.headers["Cache-Control"] = "no-store";
+			return await ingestWebLeaders(body);
+		},
+		{ body: v.looseObject({ players: v.array(v.unknown()) }) },
 	)
 	.get("/admin/replay", ({ request, set }) => {
 		if (!adminAuthorized(request)) return forbidden(set);
@@ -595,6 +616,26 @@ export const v1 = new Elysia({ prefix: "/v1" })
 					ctx.query.season ?? todayEt().slice(0, 4),
 				),
 			),
+		{
+			params: v.object({ sport: sportParam, division: divisionParam }),
+			query: v.object({
+				season: v.optional(
+					v.pipe(v.string(), v.regex(/^\d{4}$/, "season must be YYYY")),
+				),
+			}),
+		},
+	)
+	.get(
+		"/leaderboards/:sport/:division",
+		async (ctx) => {
+			const { served, source } = await getLeaderBoards(
+				ctx.params.sport,
+				ctx.params.division,
+				ctx.query.season ?? todayEt().slice(0, 4),
+			);
+			ctx.set.headers["X-CLN-Leaders-Source"] = source;
+			return respond(ctx, served);
+		},
 		{
 			params: v.object({ sport: sportParam, division: divisionParam }),
 			query: v.object({

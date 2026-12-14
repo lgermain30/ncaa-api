@@ -239,8 +239,20 @@ export async function fetchGameDays(
   return days;
 }
 
-export const fetchLeaders = (sport: Sport, division: Division, season: string, signal?: AbortSignal) =>
-  getJson<LeaderBoards>(`/lax-stats/${sport}/${division}?season=${season}`, signal);
+/** Season leader boards: the website's stats via /v1, falling back to the raw lax.com feed. */
+export const fetchLeaders = async (
+  sport: Sport,
+  division: Division,
+  season: string,
+  signal?: AbortSignal,
+): Promise<LeaderBoards> => {
+  try {
+    return (await getV1<LeaderBoards>(`/v1/leaderboards/${sport}/${division}?season=${season}`, signal)).data;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return getJson<LeaderBoards>(`/lax-stats/${sport}/${division}?season=${season}`, signal);
+  }
+};
 
 export const fetchTeamStats = (sport: Sport, division: Division, season: string, signal?: AbortSignal) =>
   getV1<V1TeamSeasonStats[]>(`/v1/team-stats/${sport}/${division}?season=${season}`, signal);

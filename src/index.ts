@@ -30,6 +30,7 @@ import { cacheStats, pingRedis, TieredCache } from "./cache";
 import { openBreakers, UpstreamError, upstreamFetch, upstreamQueueSize, upstreamStats } from "./upstream";
 import { parseStatSelect } from "./stats/stat-category-parser";
 import { pollerStats, startPoller } from "./poller";
+import { getLaxStats } from "./laxstats";
 import { initStore, pingStore, storeStats } from "./store";
 import { oddsStats, startOddsRefresh } from "./v1/odds";
 import { startRosterBioWalk } from "./v1/rosterbiowalk";
@@ -1263,46 +1264,6 @@ const sportSlug = parts[1] || "lacrosse-men";
   } catch {
     return text;
   }
-}
-async function getLaxStats(
-  sportSlug: string,
-  divisionSlug: string,
-  season?: string
-) {
-  const divisionMap: Record<string, string> =
-    sportSlug === "lacrosse-women"
-      ? {
-          d1: "4",
-          d2: "5",
-          d3: "6",
-        }
-      : {
-          d1: "1",
-          d2: "2",
-          d3: "3",
-        };
-
-  const division = divisionMap[divisionSlug] || "1";
-  const year = season || defaultSeason();
-
-  const url =
-    `https://www.laxshop.com/shopify_stats.php?year=${year}&division=${division}&action=getStats`;
-
-  const res = await upstreamFetch(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0",
-      "Referer": `https://www.lax.com/pages/stats?year=${year}&division=${division}`,
-      "Accept": "application/json"
-    }
-  });
-
-  if (!res.ok) {
-    throw new Error(
-      `Could not fetch Lax.com stats: ${res.status} URL=${url}`
-    );
-  }
-
-  return await res.text();
 }
 
 async function getLaxPlayer(
