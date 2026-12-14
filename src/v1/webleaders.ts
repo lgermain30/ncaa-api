@@ -157,7 +157,10 @@ function base(p: WebLeaderPlayer): LeaderRow {
 	return { name: p.name, team_name: p.teamName, url: p.team, team_id: p.team };
 }
 
-/** Top rows by total plus top qualified rows by average; the app re-ranks by the column it shows. */
+/**
+ * Top rows by total plus top qualified rows by average; the app re-ranks by the
+ * column it shows, so only qualified rows carry an `avg`.
+ */
 function pick(
 	players: WebLeaderPlayer[],
 	total: (p: WebLeaderPlayer) => number,
@@ -193,7 +196,9 @@ export function boardsFromWeb(w: WebLeaders): LeaderBoards {
 			(p) => ({
 				...base(p),
 				[field]: String(stat(p)),
-				avg: perGame(stat(p), p.gamesPlayed).toFixed(1),
+				...(regular(p)
+					? { avg: perGame(stat(p), p.gamesPlayed).toFixed(1) }
+					: {}),
 			}),
 		),
 	];
@@ -217,7 +222,9 @@ export function boardsFromWeb(w: WebLeaders): LeaderBoards {
 		points: String(p.goals + p.assists),
 		goals: String(p.goals),
 		assists: String(p.assists),
-		avg: perGame(p.goals + p.assists, p.gamesPlayed).toFixed(1),
+		...(regular(p)
+			? { avg: perGame(p.goals + p.assists, p.gamesPlayed).toFixed(1) }
+			: {}),
 	}));
 
 	const shotPct = (p: WebLeaderPlayer) => (p.shots > 0 ? p.goals / p.shots : 0);
@@ -242,7 +249,7 @@ export function boardsFromWeb(w: WebLeaders): LeaderBoards {
 		...base(p),
 		shots_saved: String(p.saves),
 		shots_faced: String(faced(p)),
-		avg: savePct(p).toFixed(3),
+		...(faced(p) >= MIN_GOALIE_SHOTS ? { avg: savePct(p).toFixed(3) } : {}),
 	}));
 
 	if (women) {
@@ -262,7 +269,7 @@ export function boardsFromWeb(w: WebLeaders): LeaderBoards {
 			...base(p),
 			faceoffs_won: String(p.faceoffsWon),
 			faceoffs_taken: String(p.faceoffsTaken),
-			avg: foPct(p).toFixed(3),
+			...(p.faceoffsTaken >= MIN_FACEOFFS ? { avg: foPct(p).toFixed(3) } : {}),
 		}));
 	}
 	return boards;

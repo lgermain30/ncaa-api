@@ -174,6 +174,11 @@ describe("boardsFromWeb", () => {
 		const cameo = player({ name: "Cameo", goals: 6, gamesPlayed: 1 });
 		const b = boardsFromWeb(leaders([...regulars, cameo]));
 		expect(b.goals.some((r) => r.name === "Cameo")).toBe(false);
+		const star = player({ name: "Short Star", goals: 45, gamesPlayed: 4 });
+		const withStar = boardsFromWeb(leaders([...regulars, star]));
+		const row = withStar.goals.find((r) => r.name === "Short Star");
+		expect(row?.goals).toBe("45");
+		expect(row?.avg).toBeUndefined();
 	});
 
 	test("save % only ranks goalies with 100+ shots faced, but saves totals list everyone", () => {
@@ -200,7 +205,9 @@ describe("boardsFromWeb", () => {
 			shots_faced: "300",
 			avg: "0.600",
 		});
-		expect(b.saves.find((r) => r.name === "Backup")?.shots_saved).toBe("9");
+		const backup = b.saves.find((r) => r.name === "Backup");
+		expect(backup?.shots_saved).toBe("9");
+		expect(backup?.avg).toBeUndefined();
 	});
 
 	test("women get draw controls instead of faceoffs", () => {
