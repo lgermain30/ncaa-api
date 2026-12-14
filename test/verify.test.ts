@@ -147,6 +147,10 @@ describe("gameIssues", () => {
 		expect(gameIssues(game(), null, "2026", NOW)[0]?.kind).toBe(
 			"missing-boxscore",
 		);
+		const blank = box([], { duke: 0, unc: 0 });
+		expect(gameIssues(game(), blank, "2026", NOW)[0]?.detail).toContain(
+			"box score is blank",
+		);
 		const soon = (START + 3 * 3600) * 1000;
 		expect(gameIssues(game(), null, "2026", soon)).toEqual([]);
 	});

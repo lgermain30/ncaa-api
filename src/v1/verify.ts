@@ -6,6 +6,7 @@ import {
 	upsertVerify,
 } from "../store";
 import { linescoreAddsUp } from "./normalize";
+import { boxscoreIsBlank } from "./pbpbox";
 import {
 	fetchDetails,
 	LACROSSE_DIVISIONS,
@@ -149,10 +150,12 @@ const matchup = (g: V1Game) => `${g.away.shortName} at ${g.home.shortName}`;
 /** Integrity of one stored final against its own NCAA final score. */
 export function gameIssues(
 	game: V1Game,
-	box: V1Boxscore | null,
+	saved: V1Boxscore | null,
 	season: string,
 	now = Date.now(),
 ): VerifyIssue[] {
+	// A saved box with no stats is hidden from users, so it counts as missing.
+	const box = saved && !boxscoreIsBlank(saved) ? saved : null;
 	const base = {
 		sport: game.sport,
 		division: game.division,
@@ -176,7 +179,7 @@ export function gameIssues(
 					expected: null,
 					found: null,
 					source: "ncaa-api",
-					detail: `${matchup(game)}: final with no box score`,
+					detail: `${matchup(game)}: ${saved ? "box score is blank" : "final with no box score"}`,
 				}),
 			);
 	}
@@ -499,7 +502,7 @@ export async function runVerification(
 			);
 			summary.finals += finals.length;
 			for (const { game, box } of finals) {
-				if (box) summary.boxscores++;
+				if (box && !boxscoreIsBlank(box)) summary.boxscores++;
 				issues.push(...gameIssues(game, box, season, Date.now()));
 			}
 			const recent = finals.filter(
