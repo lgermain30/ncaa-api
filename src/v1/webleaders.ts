@@ -136,6 +136,15 @@ export async function ingestWebLeaders(
 	if (!w.players.length)
 		return { stored: false, players: 0, error: "no players" };
 	await upsertLaxSeason(key(w.sport, w.division, w.season), w);
+	// The store logs write errors instead of throwing; confirm the copy landed
+	// so the website records a failure and retries.
+	const saved = await getWebLeaders(w.sport, w.division, w.season);
+	if (
+		saved?.data.builtAt !== w.builtAt ||
+		saved.data.players.length !== w.players.length
+	) {
+		return { stored: false, players: 0, error: "store write failed" };
+	}
 	for (const k of boardsCache.keys()) {
 		if (k.startsWith(`${key(w.sport, w.division, w.season)}:`))
 			boardsCache.delete(k);
