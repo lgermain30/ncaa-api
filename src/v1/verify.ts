@@ -368,7 +368,11 @@ export function seasonLineIssues(
 		(f) => f.game.home.seoName === seo || f.game.away.seoName === seo,
 	);
 	const played = team.schedule.filter((g) => g.final).length;
-	const boxes = mine.filter((f) => f.box?.players.length);
+	const sideOf = (f: StoredFinalBox) =>
+		f.game.home.seoName === seo ? f.game.home : f.game.away;
+	const boxes = mine.filter((f) =>
+		f.box?.players.some((p) => p.teamId === sideOf(f).id),
+	);
 	if (!played || boxes.length < played)
 		return empty(`${boxes.length} NCAA box scores for ${played} finals`);
 	const fields: SeasonFields[] = [
@@ -387,7 +391,7 @@ export function seasonLineIssues(
 		{ name: string; number: number | null; totals: Record<string, number> }[]
 	>();
 	for (const f of boxes) {
-		const side = f.game.home.seoName === seo ? f.game.home : f.game.away;
+		const side = sideOf(f);
 		for (const p of f.box?.players ?? []) {
 			if (p.teamId !== side.id) continue;
 			const k =

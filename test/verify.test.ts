@@ -277,6 +277,18 @@ describe("seasonLineIssues", () => {
 		expect(check.skipped).toContain("2 NCAA box scores for 3 finals");
 		expect(check.issues).toEqual([]);
 	});
+
+	it("doesn't count a box score that only has the opponent's players", () => {
+		const opponentOnly = {
+			game: { ...game(), id: "3" },
+			box: box([player("unc", "Sam Lee", 8)]),
+		};
+		const check = seasonLineIssues(teamDetail({ "Max Smith": 12 }, 3), [
+			...finals,
+			opponentOnly,
+		]);
+		expect(check.skipped).toContain("2 NCAA box scores for 3 finals");
+	});
 });
 
 describe("runVerification", () => {
