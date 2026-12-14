@@ -136,7 +136,10 @@ export async function ingestWebLeaders(
 	if (!w.players.length)
 		return { stored: false, players: 0, error: "no players" };
 	await upsertLaxSeason(key(w.sport, w.division, w.season), w);
-	boardsCache.delete(key(w.sport, w.division, w.season));
+	for (const k of boardsCache.keys()) {
+		if (k.startsWith(`${key(w.sport, w.division, w.season)}:`))
+			boardsCache.delete(k);
+	}
 	return { stored: true, players: w.players.length };
 }
 
