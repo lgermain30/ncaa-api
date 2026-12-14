@@ -508,7 +508,10 @@ export async function runVerification(
 			await pool(recent, 2, async ({ game, box }) => {
 				if (!box) return;
 				try {
-					const fresh = await fetchDetails(game.id, null);
+					const fresh = await fetchDetails(game.id, {
+						game,
+						updatedAt: game.updatedAt,
+					});
 					summary.rechecked++;
 					if (fresh)
 						issues.push(...boxCorrections(game, box, fresh.boxscore, season));
