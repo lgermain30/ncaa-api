@@ -33,6 +33,7 @@ import { pollerStats, startPoller } from "./poller";
 import { initStore, pingStore, storeStats } from "./store";
 import { oddsStats, startOddsRefresh } from "./v1/odds";
 import { startRosterBioWalk } from "./v1/rosterbiowalk";
+import { startVerifySchedule } from "./v1/verify";
 import { v1 } from "./v1/routes";
 import { applyStandingsFixes, type LaxStandingBlock } from "./v1/conferenceFixes";
 import {
@@ -931,6 +932,9 @@ void initStore().then(() => {
   }
   if (process.env.ROSTER_BIO_WALK !== "false" && Bun.env.NODE_ENV !== "test") {
     startRosterBioWalk();
+  }
+  if (process.env.VERIFY_ENABLED !== "false" && Bun.env.NODE_ENV !== "test") {
+    startVerifySchedule();
   }
   if (Bun.env.NODE_ENV !== "test") {
     startOfficialStandingsWarm();

@@ -372,41 +372,59 @@ export async function getGameById(id: string): Promise<Served<V1Game> | null> {
 }
 
 /** Fetch boxscore + team stats + PBP together, normalize, and store both details. */
+/**
+ * Fetch and normalize a game's box score and plays from NCAA without storing
+ * them (the nightly check compares this against what we hold).
+ */
+export async function fetchDetails(
+	gameId: string,
+	stored?: StoredGame | null,
+): Promise<{
+	boxscore: V1Boxscore;
+	plays: V1Plays;
+	stored: StoredGame | null;
+} | null> {
+	const [box, teamStats, pbp] = await Promise.all([
+		fetchLacrosseBoxscore(gameId),
+		fetchLacrosseTeamStats(gameId),
+		fetchPlayByPlay(gameId),
+	]);
+	serviceStats.detailRefreshes++;
+	if (!box && !teamStats && !pbp) return null;
+	const plays = normalizePlays(gameId, pbp);
+	let boxscore = normalizeBoxscore(gameId, box, teamStats, pbp);
+	const hasGoals = plays.plays.some((p) => p.type === "goal");
+	if (boxscore.players.length === 0 && hasGoals) {
+		boxscore = {
+			...boxscore,
+			players: rosterFromPlays(boxscore, plays.plays),
+		};
+	}
+	const game = stored === undefined ? await getGame(gameId) : stored;
+	if (
+		boxscoreIsEmpty(boxscore, plays.plays) ||
+		(game && boxscoreDisagrees(boxscore, plays.plays, game.game))
+	) {
+		boxscore = boxscoreFromPlays(
+			boxscore,
+			plays.plays,
+			boxscore.status,
+			boxscore.updatedAt,
+			true,
+		);
+	}
+	return { boxscore, plays, stored: game };
+}
+
 export async function refreshDetails(
 	gameId: string,
 ): Promise<{ boxscore: V1Boxscore; plays: V1Plays } | null> {
 	const sem = getSemaphore(`v1:details:${gameId}`);
 	await sem.acquire();
 	try {
-		const [box, teamStats, pbp] = await Promise.all([
-			fetchLacrosseBoxscore(gameId),
-			fetchLacrosseTeamStats(gameId),
-			fetchPlayByPlay(gameId),
-		]);
-		serviceStats.detailRefreshes++;
-		if (!box && !teamStats && !pbp) return null;
-		const plays = normalizePlays(gameId, pbp);
-		let boxscore = normalizeBoxscore(gameId, box, teamStats, pbp);
-		const hasGoals = plays.plays.some((p) => p.type === "goal");
-		if (boxscore.players.length === 0 && hasGoals) {
-			boxscore = {
-				...boxscore,
-				players: rosterFromPlays(boxscore, plays.plays),
-			};
-		}
-		const stored = await getGame(gameId);
-		if (
-			boxscoreIsEmpty(boxscore, plays.plays) ||
-			(stored && boxscoreDisagrees(boxscore, plays.plays, stored.game))
-		) {
-			boxscore = boxscoreFromPlays(
-				boxscore,
-				plays.plays,
-				boxscore.status,
-				boxscore.updatedAt,
-				true,
-			);
-		}
+		const fetched = await fetchDetails(gameId);
+		if (!fetched) return null;
+		const { boxscore, plays, stored } = fetched;
 		await Promise.all([
 			upsertDetail(gameId, "boxscore", boxscore),
 			upsertDetail(gameId, "plays", plays),

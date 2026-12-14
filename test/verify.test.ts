@@ -1,0 +1,331 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+import { resetStore } from "../src/store";
+import type { V1TeamDetail } from "../src/v1/teams";
+import type { V1Boxscore, V1Game, V1PlayerLine } from "../src/v1/types";
+import {
+	boxCorrections,
+	gameIssues,
+	latestVerification,
+	reviewIssue,
+	runVerification,
+	seasonLineIssues,
+} from "../src/v1/verify";
+
+const NOW = Date.parse("2026-04-12T12:00:00Z");
+const START = Math.floor(Date.parse("2026-04-11T17:00:00Z") / 1000);
+
+function team(id: string, score: number | null) {
+	return {
+		id,
+		name: id,
+		shortName: id,
+		seoName: id,
+		char6: id,
+		color: null,
+		score,
+		rank: 0,
+		seed: null,
+		record: "0-0",
+		conference: null,
+		isWinner: false,
+	};
+}
+
+function game(home = 10, away = 8, over: Partial<V1Game> = {}): V1Game {
+	return {
+		id: "1",
+		sport: "lacrosse-men",
+		division: "d1",
+		date: "2026-04-11",
+		startEpoch: START,
+		startTime: "1:00 PM ET",
+		status: {
+			state: "final",
+			period: "FINAL",
+			clock: "",
+			display: "FINAL",
+			finalMessage: "FINAL",
+		},
+		home: team("duke", home),
+		away: team("unc", away),
+		linescore: [
+			{ period: "1", home: 5, away: 4 },
+			{ period: "2", home: home - 5, away: away - 4 },
+		],
+		linescoreSource: "ncaa",
+		updatedAt: "2026-04-11T20:00:00Z",
+		...over,
+	} as unknown as V1Game;
+}
+
+function player(
+	teamId: string,
+	name: string,
+	goals: number,
+	over: Partial<V1PlayerLine> = {},
+): V1PlayerLine {
+	const [firstName, lastName] = name.split(" ");
+	return {
+		teamId,
+		name,
+		firstName,
+		lastName,
+		number: null,
+		position: "A",
+		starter: true,
+		played: true,
+		goals,
+		assists: 0,
+		points: goals,
+		shots: goals,
+		shotsOnGoal: goals,
+		groundBalls: 0,
+		turnovers: 0,
+		causedTurnovers: 0,
+		drawControls: 0,
+		faceoffsWon: null,
+		faceoffsTaken: null,
+		saves: null,
+		goalsAllowed: null,
+		isGoalie: false,
+		penalties: null,
+		...over,
+	};
+}
+
+function box(
+	players: V1PlayerLine[],
+	goals = { duke: 10, unc: 8 },
+): V1Boxscore {
+	return {
+		gameId: "1",
+		status: { state: "final", period: "FINAL", clock: "" },
+		teams: [],
+		teamStats: Object.entries(goals).map(([teamId, g]) => ({
+			teamId,
+			goals: g,
+		})) as V1Boxscore["teamStats"],
+		players,
+		derived: {
+			faceoffs: "pbp",
+			saves: "pbp",
+			clears: "none",
+			groundBalls: "box",
+			turnovers: "box",
+		},
+		updatedAt: "2026-04-11T20:00:00Z",
+	};
+}
+
+const fullBox = () =>
+	box([
+		player("duke", "Max Smith", 6),
+		player("duke", "Joe Brown", 4),
+		player("unc", "Sam Lee", 8),
+	]);
+
+describe("gameIssues", () => {
+	it("passes a final whose box score, player goals and quarters add up", () => {
+		expect(gameIssues(game(), fullBox(), "2026", NOW)).toEqual([]);
+	});
+
+	it("flags box-score team goals and player goals that miss the final", () => {
+		const b = box(
+			[player("duke", "Max Smith", 6), player("unc", "Sam Lee", 8)],
+			{ duke: 14, unc: 8 },
+		);
+		const kinds = gameIssues(game(), b, "2026", NOW).map(
+			(i) => `${i.kind}:${i.team}:${i.expected}/${i.found}`,
+		);
+		expect(kinds).toEqual([
+			"box-score-mismatch:duke:10/14",
+			"player-goals-mismatch:duke:10/6",
+		]);
+	});
+
+	it("flags a missing box score only after the grace period", () => {
+		expect(gameIssues(game(), null, "2026", NOW)[0]?.kind).toBe(
+			"missing-boxscore",
+		);
+		const blank = box([], { duke: 0, unc: 0 });
+		expect(gameIssues(game(), blank, "2026", NOW)[0]?.detail).toContain(
+			"box score is blank",
+		);
+		const soon = (START + 3 * 3600) * 1000;
+		expect(gameIssues(game(), null, "2026", soon)).toEqual([]);
+	});
+
+	it("reports all-zero quarters once as missing, wrong quarters per team", () => {
+		const zero = game(10, 8, {
+			linescore: [{ period: "1", home: 0, away: 0 }],
+		} as Partial<V1Game>);
+		expect(gameIssues(zero, fullBox(), "2026", NOW).map((i) => i.kind)).toEqual(
+			["linescore-missing"],
+		);
+		const off = game(10, 8, {
+			linescore: [
+				{ period: "1", home: 5, away: 4 },
+				{ period: "2", home: 4, away: 4 },
+			],
+		} as Partial<V1Game>);
+		const issues = gameIssues(off, fullBox(), "2026", NOW);
+		expect(issues.map((i) => `${i.kind}:${i.team}`)).toEqual([
+			"linescore-mismatch:duke",
+		]);
+	});
+});
+
+describe("boxCorrections", () => {
+	it("lists changed stats and newly credited players, nothing when equal", () => {
+		const stored = fullBox();
+		expect(boxCorrections(game(), stored, fullBox(), "2026")).toEqual([]);
+		const fresh = box([
+			player("duke", "Max Smith", 5, { assists: 1 }),
+			player("duke", "Joe Brown", 4),
+			player("duke", "Tim New", 1),
+			player("unc", "Sam Lee", 8),
+		]);
+		const out = boxCorrections(game(), stored, fresh, "2026").map(
+			(i) => `${i.player}:${i.field}:${i.expected}/${i.found}`,
+		);
+		expect(out).toContain("Max Smith:goals:5/6");
+		expect(out).toContain("Max Smith:assists:1/0");
+		expect(out).toContain("Tim New:line:1/0");
+	});
+
+	it("ignores an empty NCAA re-pull", () => {
+		expect(boxCorrections(game(), fullBox(), box([]), "2026")).toEqual([]);
+	});
+});
+
+function teamDetail(
+	stats: Record<string, number>,
+	finals = 2,
+	statsSource: "lax" | "school" = "school",
+): V1TeamDetail {
+	const line = (name: string, goals: number) => ({
+		id: name,
+		number: null,
+		name,
+		position: "A",
+		year: null,
+		hometown: null,
+		height: null,
+		weight: null,
+		highSchool: null,
+		previousSchool: null,
+		gamesPlayed: null,
+		gamesStarted: null,
+		stats: {
+			goals,
+			assists: 0,
+			shots: goals,
+			groundBalls: 0,
+			turnovers: 0,
+			causedTurnovers: 0,
+			faceoffsWon: 0,
+			faceoffsTaken: 0,
+			saves: 0,
+			shotsFaced: 0,
+		},
+	});
+	return {
+		id: "duke",
+		name: "Duke",
+		seoName: "duke",
+		sport: "lacrosse-men",
+		division: "d1",
+		season: "2026",
+		schedule: Array.from({ length: finals }, () => ({ final: true })),
+		roster: Object.entries(stats).map(([n, g]) => line(n, g)),
+		statsSource,
+	} as unknown as V1TeamDetail;
+}
+
+describe("seasonLineIssues", () => {
+	const finals = [
+		{ game: game(), box: fullBox() },
+		{ game: { ...game(), id: "2" }, box: fullBox() },
+	];
+
+	it("matches season lines to the NCAA box-score sums", () => {
+		const check = seasonLineIssues(
+			teamDetail({ "Max Smith": 12, "Joe Brown": 8 }),
+			finals,
+		);
+		expect(check.skipped).toBeNull();
+		expect(check.compared).toBe(2);
+		expect(check.issues).toEqual([]);
+	});
+
+	it("flags a season line that differs, naming the source", () => {
+		const check = seasonLineIssues(
+			teamDetail({ "Max Smith": 13, "Joe Brown": 8 }, 2, "lax"),
+			finals,
+		);
+		const goals = check.issues.find((i) => i.field === "goals");
+		expect(goals).toMatchObject({
+			player: "Max Smith",
+			expected: 12,
+			found: 13,
+			source: "lax",
+		});
+	});
+
+	it("skips a team whose finals aren't all covered by box scores", () => {
+		const check = seasonLineIssues(teamDetail({ "Max Smith": 99 }, 3), finals);
+		expect(check.skipped).toContain("2 NCAA box scores for 3 finals");
+		expect(check.issues).toEqual([]);
+	});
+
+	it("doesn't count a box score that only has the opponent's players", () => {
+		const opponentOnly = {
+			game: { ...game(), id: "3" },
+			box: box([player("unc", "Sam Lee", 8)]),
+		};
+		const check = seasonLineIssues(teamDetail({ "Max Smith": 12 }, 3), [
+			...finals,
+			opponentOnly,
+		]);
+		expect(check.skipped).toContain("2 NCAA box scores for 3 finals");
+	});
+});
+
+describe("runVerification", () => {
+	beforeEach(() => resetStore());
+
+	it("stores the report, keeps first-seen dates and reviews across runs", async () => {
+		const { upsertGame, upsertDetail } = await import("../src/store");
+		const g = game();
+		await upsertGame(g);
+		await upsertDetail(
+			"1",
+			"boxscore",
+			box([player("duke", "Max Smith", 6), player("unc", "Sam Lee", 8)]),
+		);
+		const first = await runVerification({
+			season: "2026",
+			teams: "none",
+			recheckDays: 0,
+			now: NOW,
+		});
+		expect(first.summary.finals).toBe(1);
+		expect(first.issues.map((i) => i.kind)).toEqual(["player-goals-mismatch"]);
+		expect(first.summary.newIssues).toBe(1);
+
+		const key = first.issues[0]?.key ?? "";
+		await reviewIssue(key, "accepted", "unattributed goals in NCAA box");
+		expect((await latestVerification())?.summary.open).toBe(0);
+
+		const second = await runVerification({
+			season: "2026",
+			teams: "none",
+			recheckDays: 0,
+			now: NOW + 86_400_000,
+		});
+		expect(second.summary.newIssues).toBe(0);
+		expect(second.summary.open).toBe(0);
+		expect(second.issues[0]?.firstSeen).toBe(first.startedAt);
+		expect(second.issues[0]?.review?.status).toBe("accepted");
+	});
+});
