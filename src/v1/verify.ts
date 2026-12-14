@@ -687,6 +687,14 @@ export async function reviewIssue(
 	return review;
 }
 
+/** Whether the latest report flags this game as an ncaa-correction. */
+export async function hasCorrectionIssue(gameId: string): Promise<boolean> {
+	const latest = (await getVerify<VerifyRun>("latest"))?.data;
+	return (latest?.issues ?? []).some(
+		(i) => i.kind === "ncaa-correction" && i.gameId === gameId,
+	);
+}
+
 /** Accept NCAA's current box score for a game (the reviewed fix for an ncaa-correction). */
 export async function applyCorrection(gameId: string) {
 	const details = await refreshDetails(gameId);

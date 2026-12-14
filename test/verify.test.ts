@@ -5,6 +5,7 @@ import type { V1Boxscore, V1Game, V1PlayerLine } from "../src/v1/types";
 import {
 	boxCorrections,
 	gameIssues,
+	hasCorrectionIssue,
 	latestVerification,
 	reviewIssue,
 	runVerification,
@@ -327,5 +328,23 @@ describe("runVerification", () => {
 		expect(second.summary.open).toBe(0);
 		expect(second.issues[0]?.firstSeen).toBe(first.startedAt);
 		expect(second.issues[0]?.review?.status).toBe("accepted");
+	});
+});
+
+describe("hasCorrectionIssue", () => {
+	beforeEach(() => resetStore());
+
+	it("is true only for games the latest report flags as ncaa-correction", async () => {
+		const { upsertVerify } = await import("../src/store");
+		expect(await hasCorrectionIssue("7")).toBe(false);
+		await upsertVerify("latest", {
+			issues: [
+				{ kind: "ncaa-correction", gameId: "7" },
+				{ kind: "missing-boxscore", gameId: "8" },
+			],
+		});
+		expect(await hasCorrectionIssue("7")).toBe(true);
+		expect(await hasCorrectionIssue("8")).toBe(false);
+		expect(await hasCorrectionIssue("9")).toBe(false);
 	});
 });
