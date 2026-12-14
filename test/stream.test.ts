@@ -204,7 +204,10 @@ describe("GET /v1/stream", () => {
 	});
 
 	it("is an SSE response that says hello with live games, then relays matching events", async () => {
-		const live = game({ id: "990000001" });
+		const live = game({
+			id: "990000001",
+			startEpoch: Math.floor(Date.now() / 1000) - 3600,
+		});
 		await upsertGame(live);
 		await upsertGame(game({ id: "9", sport: "lacrosse-women" }));
 

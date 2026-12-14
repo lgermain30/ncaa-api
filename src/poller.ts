@@ -1,8 +1,8 @@
-import { listLiveGames } from "./store";
 import { UpstreamError } from "./upstream";
 import {
 	LACROSSE_DIVISIONS,
 	LACROSSE_SPORTS,
+	listCurrentLiveGames,
 	refreshBoard,
 	refreshDetails,
 	todayEt,
@@ -95,7 +95,7 @@ export async function tick(now = new Date()): Promise<void> {
 			}
 		}
 
-		const live = await listLiveGames();
+		const live = await listCurrentLiveGames(now.getTime());
 		pollerStats.liveGames = live.length;
 		for (const { game } of live) {
 			try {

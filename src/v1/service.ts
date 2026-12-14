@@ -11,7 +11,6 @@ import {
 } from "../store";
 import { UpstreamError } from "../upstream";
 import { publishDetails, publishGame } from "./events";
-import { getPreviewGame, isPreviewId } from "./preview";
 import {
 	fetchGamecenterContest,
 	fetchLacrosseBoxscore,
@@ -34,6 +33,7 @@ import {
 	boxscoreIsEmpty,
 	rosterFromPlays,
 } from "./pbpbox";
+import { getPreviewGame, isPreviewId } from "./preview";
 import {
 	replayActive,
 	replayBoard,
@@ -42,6 +42,7 @@ import {
 	replayLive,
 	replayPlays,
 } from "./replay";
+import { demoteNeverStarted, liveVerdict } from "./stalelive";
 import type { V1Boxscore, V1Game, V1Plays } from "./types";
 
 /*
@@ -60,6 +61,10 @@ export const serviceStats = {
 	detailRefreshes: 0,
 	upstreamFailures: 0,
 	linescoreRepairs: 0,
+	/** Games NCAA marks in progress with no sign of play long after start, stored as "pre". */
+	staleLiveDemoted: 0,
+	/** Started games still marked live long after start: kept as-is but not treated as live. */
+	staleLiveHeld: [] as string[],
 	lastRefreshAt: null as string | null,
 };
 
@@ -184,6 +189,9 @@ export async function refreshBoard(
 					serviceStats.upstreamFailures++;
 				}
 			}
+			const checked = demoteNeverStarted(game, now);
+			if (checked !== game) serviceStats.staleLiveDemoted++;
+			game = checked;
 			await upsertGame(game);
 			publishGame(previous, game);
 			if (game.status.state === "final" && !linescoreAddsUp(game)) {
@@ -513,9 +521,32 @@ export function getPlays(gameId: string) {
 	);
 }
 
+/**
+ * Stored live games that are really live. Never-started leftovers are
+ * re-stored as "pre"; long-running ones are kept as NCAA has them but left out
+ * (see stalelive.ts).
+ */
+export async function listCurrentLiveGames(
+	now = Date.now(),
+): Promise<StoredGame[]> {
+	const out: StoredGame[] = [];
+	const held: string[] = [];
+	for (const stored of await listLiveGames()) {
+		const verdict = liveVerdict(stored.game, now);
+		if (verdict === "live") out.push(stored);
+		else if (verdict === "held") held.push(stored.game.id);
+		else {
+			await upsertGame(demoteNeverStarted(stored.game, now));
+			serviceStats.staleLiveDemoted++;
+		}
+	}
+	serviceStats.staleLiveHeld = held;
+	return out;
+}
+
 export async function getLive(): Promise<Served<V1Game[]>> {
 	if (replayActive()) {
-		const real = await listLiveGames();
+		const real = await listCurrentLiveGames();
 		const replayed = replayLive();
 		const ids = new Set(replayed.map((g) => g.id));
 		return {
@@ -527,7 +558,7 @@ export async function getLive(): Promise<Served<V1Game[]>> {
 			stale: false,
 		};
 	}
-	const live = await listLiveGames();
+	const live = await listCurrentLiveGames();
 	const updatedAt = live.length
 		? new Date(
 				Math.max(...live.map((g) => Date.parse(g.updatedAt))),
