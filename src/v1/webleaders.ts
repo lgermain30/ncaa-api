@@ -1,5 +1,6 @@
 import { getLaxStats } from "../laxstats";
 import { getLaxSeason, upsertLaxSeason } from "../store";
+import { UpstreamError } from "../upstream";
 import type { Served } from "./service";
 import type { Division, Sport } from "./teams";
 
@@ -333,6 +334,11 @@ export async function getLeaderBoards(
 			source: "website",
 		};
 	} else {
+		// Nothing to serve: fail so the app falls back to /lax-stats (and its
+		// own last copy) instead of caching an empty board.
+		if (!Object.keys(lax).length) {
+			throw new UpstreamError("leader boards unavailable", "lax.com", 502);
+		}
 		out = {
 			served: { data: lax, updatedAt: new Date().toISOString(), stale: false },
 			source: "laxcom",
