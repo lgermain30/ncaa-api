@@ -25,7 +25,7 @@ import type {
 
 type Mode = 'players' | 'teams';
 
-/** Leader boards from /lax-stats, in display order, with the column to show. */
+/** Leader boards (website stats, lax.com team boards), in display order, with the column to show. */
 const BOARDS: { key: string; title: string; col: string; mode: Mode; women?: boolean; men?: boolean; asc?: boolean }[] = [
   { key: 'goals', title: 'Goals', col: 'goals', mode: 'players' },
   { key: 'goals', title: 'Goals Per Game', col: 'avg', mode: 'players' },
