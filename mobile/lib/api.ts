@@ -15,6 +15,7 @@ import type {
   V1NewsItem,
 } from './types';
 import { schoolName } from './names';
+import { loadCopy, markOffline, markOnline, saveCopy } from './saved';
 
 export const API_BASE =
   process.env.EXPO_PUBLIC_API_BASE ?? 'https://ncaa-api-production-1586.up.railway.app';
@@ -72,23 +73,52 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}): Promise<Re
   }
 }
 
+/** Whether a failed request may be answered with the phone's saved copy: no response at all, or a server error. */
+function canUseSaved(err: unknown, signal?: AbortSignal): boolean {
+  return !signal?.aborted && (!(err instanceof ApiError) || err.status >= 500);
+}
+
+/** The saved copy of `path` marked stale (and the app marked offline), or null. */
+function savedV1<T>(path: string): V1Envelope<T> | null {
+  const saved = loadCopy<V1Envelope<T>>(path);
+  if (!saved) return null;
+  markOffline(saved.value.meta?.updatedAt ?? saved.savedAt);
+  return { data: saved.value.data, meta: { ...saved.value.meta, stale: true, saved: true } };
+}
+
 /**
  * GET a /v1 route. Reuses the ETag we last saw for the URL so a 304 costs no
- * body transfer; the cached body is returned in that case.
+ * body transfer; the cached body is returned in that case. Each response is saved
+ * on the phone, and served (marked stale) if the server can't be reached.
  */
-export async function getV1<T>(path: string, signal?: AbortSignal): Promise<V1Envelope<T>> {
+export async function getV1<T>(
+  path: string,
+  signal?: AbortSignal,
+  { useSaved = true }: { useSaved?: boolean } = {},
+): Promise<V1Envelope<T>> {
   const url = `${API_BASE}${path}`;
   const cached = etags.get(url);
-  const res = await fetchWithTimeout(url, {
-    signal,
-    headers: cached ? { ...APP_HEADERS, 'If-None-Match': cached.etag } : APP_HEADERS,
-  });
-  if (res.status === 304 && cached) return cached.body as V1Envelope<T>;
-  if (!res.ok) throw new ApiError(res.status, `${res.status} ${path}`);
-  const body = (await res.json()) as V1Envelope<T>;
-  const etag = res.headers.get('etag');
-  if (etag) etags.set(url, { etag, body });
-  return body;
+  try {
+    const res = await fetchWithTimeout(url, {
+      signal,
+      headers: cached ? { ...APP_HEADERS, 'If-None-Match': cached.etag } : APP_HEADERS,
+    });
+    if (res.status === 304 && cached) {
+      markOnline();
+      return cached.body as V1Envelope<T>;
+    }
+    if (!res.ok) throw new ApiError(res.status, `${res.status} ${path}`);
+    const body = (await res.json()) as V1Envelope<T>;
+    const etag = res.headers.get('etag');
+    if (etag) etags.set(url, { etag, body });
+    saveCopy(path, body);
+    markOnline();
+    return body;
+  } catch (err) {
+    const saved = useSaved && canUseSaved(err, signal) ? savedV1<T>(path) : null;
+    if (saved) return saved;
+    throw err;
+  }
 }
 
 export const fetchGames = (sport: Sport, division: Division, date: string, signal?: AbortSignal) =>
@@ -172,9 +202,20 @@ export async function fetchStandings(
   season: string,
   signal?: AbortSignal,
 ): Promise<ConferenceStandings[]> {
-  const res = await fetchWithTimeout(`${API_BASE}/standings/${sport}/${division}?season=${season}`, { signal });
-  if (!res.ok) throw new ApiError(res.status, `${res.status} standings`);
-  const body: unknown = await res.json();
+  const path = `/standings/${sport}/${division}?season=${season}`;
+  let body: unknown;
+  try {
+    const res = await fetchWithTimeout(`${API_BASE}${path}`, { signal });
+    if (!res.ok) throw new ApiError(res.status, `${res.status} standings`);
+    body = await res.json();
+    saveCopy(path, body);
+    markOnline();
+  } catch (err) {
+    const saved = canUseSaved(err, signal) ? loadCopy<unknown>(path) : null;
+    if (!saved) throw err;
+    markOffline(saved.savedAt);
+    body = saved.value;
+  }
 
   const conferences = (typeof body === 'string' ? JSON.parse(body) : body) as LaxStandingsConference[];
   return conferences.map((c) => ({
@@ -239,18 +280,27 @@ export async function fetchGameDays(
   return days;
 }
 
-/** Season leader boards: the website's stats via /v1, falling back to the raw lax.com feed. */
+/** Season leader boards: the website's stats via /v1, then the raw lax.com feed, then the phone's saved copy. */
 export const fetchLeaders = async (
   sport: Sport,
   division: Division,
   season: string,
   signal?: AbortSignal,
 ): Promise<LeaderBoards> => {
+  const path = `/v1/leaderboards/${sport}/${division}?season=${season}`;
   try {
-    return (await getV1<LeaderBoards>(`/v1/leaderboards/${sport}/${division}?season=${season}`, signal)).data;
+    return (await getV1<LeaderBoards>(path, signal, { useSaved: false })).data;
   } catch (e) {
     if (signal?.aborted) throw e;
-    return getJson<LeaderBoards>(`/lax-stats/${sport}/${division}?season=${season}`, signal);
+    try {
+      const boards = await getJson<LeaderBoards>(`/lax-stats/${sport}/${division}?season=${season}`, signal);
+      markOnline();
+      return boards;
+    } catch (err) {
+      const saved = canUseSaved(err, signal) ? savedV1<LeaderBoards>(path) : null;
+      if (saved) return saved.data;
+      throw err;
+    }
   }
 };
 
