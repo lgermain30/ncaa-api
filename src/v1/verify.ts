@@ -648,8 +648,24 @@ export function startVerification(opts: VerifyOptions = {}) {
 	return inFlight;
 }
 
+/** The latest report with current reviews applied (reviews are stored on their own). */
 export async function latestVerification(): Promise<VerifyRun | null> {
-	return (await getVerify<VerifyRun>("latest"))?.data ?? null;
+	const latest = (await getVerify<VerifyRun>("latest"))?.data ?? null;
+	if (!latest) return null;
+	const reviews =
+		(await getVerify<Record<string, VerifyReview>>("reviews"))?.data ?? {};
+	const issues = latest.issues.map((i) => ({
+		...i,
+		review: reviews[i.key] ?? null,
+	}));
+	return {
+		...latest,
+		issues,
+		summary: {
+			...latest.summary,
+			open: issues.filter((i) => !i.review).length,
+		},
+	};
 }
 
 export async function verificationHistory() {
@@ -668,15 +684,6 @@ export async function reviewIssue(
 	if (review) reviews[key] = review;
 	else delete reviews[key];
 	await upsertVerify("reviews", reviews);
-	const latest = await latestVerification();
-	if (latest) {
-		const hit = latest.issues.find((i) => i.key === key);
-		if (hit) {
-			hit.review = review;
-			latest.summary.open = latest.issues.filter((i) => !i.review).length;
-			await upsertVerify("latest", latest);
-		}
-	}
 	return review;
 }
 
