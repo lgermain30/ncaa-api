@@ -22,7 +22,10 @@
     "production": {
       "ios": {
         "ascAppId": "6819640347",
-        "appleTeamId": "ZNS3P8X6Z9"
+        "appleTeamId": "ZNS3P8X6Z9",
+        "ascApiKeyPath": "$ASC_API_KEY_PATH",
+        "ascApiKeyIssuerId": "$ASC_API_KEY_ISSUER_ID",
+        "ascApiKeyId": "$ASC_API_KEY_ID"
       }
     }
   }
