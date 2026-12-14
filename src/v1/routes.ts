@@ -13,6 +13,7 @@ import {
 	type StreamFilter,
 	subscribe,
 } from "./events";
+import { getLeaders } from "./leaders";
 import { getMatchup } from "./matchup";
 import { getNews, ingestNews } from "./news";
 import { withOdds } from "./odds";
@@ -583,6 +584,26 @@ export const v1 = new Elysia({ prefix: "/v1" })
 			});
 		},
 		{ params: v.object({ sport: sportParam, division: divisionParam }) },
+	)
+	.get(
+		"/leaders/:sport/:division",
+		async (ctx) =>
+			respond(
+				ctx,
+				await getLeaders(
+					ctx.params.sport,
+					ctx.params.division,
+					ctx.query.season ?? todayEt().slice(0, 4),
+				),
+			),
+		{
+			params: v.object({ sport: sportParam, division: divisionParam }),
+			query: v.object({
+				season: v.optional(
+					v.pipe(v.string(), v.regex(/^\d{4}$/, "season must be YYYY")),
+				),
+			}),
+		},
 	)
 	.get(
 		"/team-stats/:sport/:division",
