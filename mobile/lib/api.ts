@@ -203,20 +203,23 @@ export async function fetchStandings(
   signal?: AbortSignal,
 ): Promise<ConferenceStandings[]> {
   const path = `/standings/${sport}/${division}?season=${season}`;
-  let body: unknown;
   try {
     const res = await fetchWithTimeout(`${API_BASE}${path}`, { signal });
     if (!res.ok) throw new ApiError(res.status, `${res.status} standings`);
-    body = await res.json();
+    const body: unknown = await res.json();
+    const standings = toConferenceStandings(body, season);
     saveCopy(path, body);
     markOnline();
+    return standings;
   } catch (err) {
     const saved = canUseSaved(err, signal) ? loadCopy<unknown>(path) : null;
     if (!saved) throw err;
     markOffline(saved.savedAt);
-    body = saved.value;
+    return toConferenceStandings(saved.value, season);
   }
+}
 
+function toConferenceStandings(body: unknown, season: string): ConferenceStandings[] {
   const conferences = (typeof body === 'string' ? JSON.parse(body) : body) as LaxStandingsConference[];
   return conferences.map((c) => ({
     conference: c.conference.name,

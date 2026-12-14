@@ -90,3 +90,14 @@ test('keeps at most 150 saved copies, dropping the oldest', async () => {
   assert.deepEqual(loadCopy<{ i: number }>('/k/159')?.value, { i: 159 });
   assert.equal([...mem.keys()].filter((k) => k.startsWith('saved:')).length, 150);
 });
+
+test('malformed standings never replace the saved copy', async () => {
+  globalThis.fetch = async () =>
+    Response.json([{ conference: { name: 'Big Ten', id: '1' }, conf_leaderboard: [{ name: 'maryland', wins: '10', losses: '2', conf_wins: 5, conf_losses: 0 }] }]);
+  await fetchStandings('lacrosse-men', 'd1', '2026');
+  globalThis.fetch = async () => Response.json('<html>oops');
+  const [conf] = await fetchStandings('lacrosse-men', 'd1', '2026');
+  assert.equal(conf.standings[0].team, 'Maryland');
+  globalThis.fetch = down;
+  assert.equal((await fetchStandings('lacrosse-men', 'd1', '2026'))[0].standings[0].team, 'Maryland');
+});
