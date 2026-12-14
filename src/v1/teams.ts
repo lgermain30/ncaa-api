@@ -1015,7 +1015,7 @@ function sameNamePlayer<T extends { number: string | null; name: string }>(
 }
 
 /** "José Núñez Jr." -> "j|nunez" */
-function nameKey(name: string): string | null {
+export function nameKey(name: string): string | null {
 	const parts = name
 		.toLowerCase()
 		.normalize("NFD")

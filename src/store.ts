@@ -1,5 +1,5 @@
 import { SQL } from "bun";
-import type { V1Game, V1TeamLine } from "./v1/types";
+import type { V1Boxscore, V1Game, V1TeamLine } from "./v1/types";
 
 /**
  * Durable game state. Postgres when DATABASE_URL is set (Railway), otherwise
@@ -102,6 +102,11 @@ const SCHEMA = [
 		data jsonb NOT NULL,
 		updated_at timestamptz NOT NULL DEFAULT now()
 	)`,
+	`CREATE TABLE IF NOT EXISTS verify_kv (
+		key text PRIMARY KEY,
+		data jsonb NOT NULL,
+		updated_at timestamptz NOT NULL DEFAULT now()
+	)`,
 ];
 
 /** Connects and applies the schema once; safe to call repeatedly. */
@@ -157,6 +162,7 @@ export function resetStore() {
 	memNews.clear();
 	memBios.clear();
 	memLax.clear();
+	memVerify.clear();
 	memUsage.length = 0;
 	sql = null;
 	ready = null;
@@ -459,6 +465,58 @@ export async function aggregateTeamTotals(
 	return [...acc.values()];
 }
 
+export interface StoredFinalBox {
+	game: V1Game;
+	/** null when we hold no box score for the final */
+	box: V1Boxscore | null;
+}
+
+/** Every stored final for a sport/division between two dates, with its box score. */
+export async function listFinalsWithBoxscores(
+	sport: string,
+	division: string,
+	from: string,
+	to: string,
+): Promise<StoredFinalBox[]> {
+	await initStore();
+	if (sql) {
+		try {
+			const rows = await sql<{ game: unknown; box: unknown }[]>`
+				SELECT g.data AS game, d.data AS box
+				FROM games g
+				LEFT JOIN game_details d ON d.game_id = g.id AND d.kind = 'boxscore'
+				WHERE g.sport = ${sport} AND g.division = ${division}
+					AND g.game_date BETWEEN ${from} AND ${to}
+					AND g.state = 'final'
+				ORDER BY g.game_date, g.id`;
+			return rows.map((r) => ({
+				game: parseJson(r.game) as V1Game,
+				box: r.box ? (parseJson(r.box) as V1Boxscore) : null,
+			}));
+		} catch (err) {
+			recordError(err);
+		}
+	}
+	return [...memGames.values()]
+		.filter(
+			({ game }) =>
+				game.sport === sport &&
+				game.division === division &&
+				game.date >= from &&
+				game.date <= to &&
+				game.status.state === "final",
+		)
+		.sort(
+			(a, b) =>
+				a.game.date.localeCompare(b.game.date) ||
+				a.game.id.localeCompare(b.game.id),
+		)
+		.map(({ game }) => ({
+			game,
+			box: (memDetails.get(`${game.id}:boxscore`)?.data as V1Boxscore) ?? null,
+		}));
+}
+
 export interface StoredTeamFinal {
 	game: V1Game;
 	/** box score team lines; null when we hold no box score */
@@ -690,10 +748,12 @@ export async function getDetail<T = unknown>(
 	);
 }
 
-type KvTable = "roster_bios" | "lax_seasons";
+type KvTable = "roster_bios" | "lax_seasons" | "verify_kv";
+const memVerify = new Map<string, StoredDetail>();
 const memKv: Record<KvTable, Map<string, StoredDetail>> = {
 	roster_bios: memBios,
 	lax_seasons: memLax,
+	verify_kv: memVerify,
 };
 
 async function upsertKv(
@@ -713,6 +773,13 @@ async function upsertKv(
 		if (table === "roster_bios")
 			await sql`
 				INSERT INTO roster_bios (key, data, updated_at)
+				VALUES (${key}, ${json}::text::jsonb, ${updatedAt})
+				ON CONFLICT (key) DO UPDATE SET
+					data = EXCLUDED.data,
+					updated_at = EXCLUDED.updated_at`;
+		else if (table === "verify_kv")
+			await sql`
+				INSERT INTO verify_kv (key, data, updated_at)
 				VALUES (${key}, ${json}::text::jsonb, ${updatedAt})
 				ON CONFLICT (key) DO UPDATE SET
 					data = EXCLUDED.data,
@@ -741,8 +808,11 @@ async function getKv<T>(
 				table === "roster_bios"
 					? await sql<Row[]>`
 						SELECT data, updated_at FROM roster_bios WHERE key = ${key}`
-					: await sql<Row[]>`
-						SELECT data, updated_at FROM lax_seasons WHERE key = ${key}`;
+					: table === "verify_kv"
+						? await sql<Row[]>`
+							SELECT data, updated_at FROM verify_kv WHERE key = ${key}`
+						: await sql<Row[]>`
+							SELECT data, updated_at FROM lax_seasons WHERE key = ${key}`;
 			const row = rows[0];
 			if (row) {
 				return {
@@ -766,6 +836,10 @@ export const upsertLaxSeason = (key: string, data: unknown) =>
 	upsertKv("lax_seasons", key, data);
 export const getLaxSeason = <T = unknown>(key: string) =>
 	getKv<T>("lax_seasons", key);
+export const upsertVerify = (key: string, data: unknown) =>
+	upsertKv("verify_kv", key, data);
+export const getVerify = <T = unknown>(key: string) =>
+	getKv<T>("verify_kv", key);
 
 export async function upsertNewsPosts(posts: StoredNewsPost[]): Promise<void> {
 	await initStore();
@@ -847,7 +921,12 @@ export async function addUsage(rows: UsageRow[]): Promise<void> {
 	if (!sql) {
 		for (const r of rows) {
 			const hit = memUsage.find(
-				(m) => m.day === r.day && m.hour === r.hour && m.device === r.device && m.kind === r.kind && m.target === r.target,
+				(m) =>
+					m.day === r.day &&
+					m.hour === r.hour &&
+					m.device === r.device &&
+					m.kind === r.kind &&
+					m.target === r.target,
 			);
 			if (hit) hit.hits += r.hits;
 			else memUsage.push({ ...r });
@@ -876,12 +955,17 @@ export async function addUsage(rows: UsageRow[]): Promise<void> {
 /** All usage rows on or after `sinceDay` (YYYY-MM-DD). */
 export async function listUsage(sinceDay: string): Promise<UsageRow[]> {
 	await initStore();
-	if (!sql) return memUsage.filter((r) => r.day >= sinceDay).map((r) => ({ ...r }));
+	if (!sql)
+		return memUsage.filter((r) => r.day >= sinceDay).map((r) => ({ ...r }));
 	try {
 		const rows = (await sql`
 			SELECT to_char(day, 'YYYY-MM-DD') AS day, hour, device, platform, version, kind, target, hits
 			FROM app_usage WHERE day >= ${sinceDay}::date`) as UsageRow[];
-		return rows.map((r) => ({ ...r, hour: Number(r.hour), hits: Number(r.hits) }));
+		return rows.map((r) => ({
+			...r,
+			hour: Number(r.hour),
+			hits: Number(r.hits),
+		}));
 	} catch (err) {
 		recordError(err);
 		return [];

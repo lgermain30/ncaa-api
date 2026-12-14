@@ -14,9 +14,9 @@ import {
 	subscribe,
 } from "./events";
 import { getMatchup } from "./matchup";
-import { isPreviewId } from "./preview";
 import { getNews, ingestNews } from "./news";
 import { withOdds } from "./odds";
+import { isPreviewId } from "./preview";
 import { replayStatus, startReplay, stopReplay } from "./replay";
 import { rosterBioStats } from "./rosterbio";
 import { rosterBioWalk, walkRosterBios } from "./rosterbiowalk";
@@ -36,6 +36,14 @@ import {
 import { getTeam, getTeams, lookupTeam } from "./teams";
 import { getTeamStats } from "./teamstats";
 import { recordUsage, usageReport, usageStats } from "./usage";
+import {
+	applyCorrection,
+	latestVerification,
+	reviewIssue,
+	startVerification,
+	verificationHistory,
+	verifyStats,
+} from "./verify";
 import { ingestWebSeasons } from "./webseasons";
 
 /*
@@ -291,6 +299,7 @@ export const v1 = new Elysia({ prefix: "/v1" })
 			rosterBios: { ...rosterBioStats, walk: rosterBioWalk },
 			replay: replayStatus(),
 			usage: usageStats,
+			verify: verifyStats,
 			todayEt: todayEt(),
 		};
 	})
@@ -409,6 +418,65 @@ export const v1 = new Elysia({ prefix: "/v1" })
 		set.headers["Cache-Control"] = "no-store";
 		return { backfill: stopBackfill() };
 	})
+	// Nightly NCAA accuracy check: latest report (WordPress key or admin key).
+	.get("/admin/verify", async ({ request, query, set }) => {
+		if (!newsPushAuthorized(request)) return forbidden(set);
+		set.headers["Cache-Control"] = "no-store";
+		if (query.history) return { history: await verificationHistory() };
+		return { status: verifyStats, run: await latestVerification() };
+	})
+	.post(
+		"/admin/verify",
+		({ request, body, set }) => {
+			if (!adminAuthorized(request)) return forbidden(set);
+			set.headers["Cache-Control"] = "no-store";
+			if (verifyStats.running) return { started: false, status: verifyStats };
+			startVerification({
+				season: body?.season,
+				recheckDays: body?.recheckDays,
+				teams: body?.teams,
+				teamDays: body?.teamDays,
+			}).catch(() => {});
+			return { started: true, status: verifyStats };
+		},
+		{
+			body: v.optional(
+				v.object({
+					season: v.optional(v.pipe(v.string(), v.regex(/^\d{4}$/))),
+					recheckDays: v.optional(v.number()),
+					teams: v.optional(v.picklist(["recent", "all", "none"])),
+					teamDays: v.optional(v.number()),
+				}),
+			),
+		},
+	)
+	.post(
+		"/admin/verify/review",
+		async ({ request, body, set }) => {
+			if (!newsPushAuthorized(request)) return forbidden(set);
+			set.headers["Cache-Control"] = "no-store";
+			return {
+				review: await reviewIssue(body.key, body.status ?? null, body.note),
+			};
+		},
+		{
+			body: v.object({
+				key: v.string(),
+				status: v.optional(
+					v.nullable(v.picklist(["accepted", "ignored", "fixed"])),
+				),
+				note: v.optional(v.string()),
+			}),
+		},
+	)
+	// Accept NCAA's corrected box score for a game flagged as ncaa-correction.
+	.post("/admin/verify/apply/:id", async ({ request, params, set }) => {
+		if (!adminAuthorized(request)) return forbidden(set);
+		set.headers["Cache-Control"] = "no-store";
+		const updatedAt = await applyCorrection(params.id);
+		if (!updatedAt) return notFound(set, "box score");
+		return { applied: true, updatedAt };
+	})
 	.get(
 		"/stream",
 		({ request, query }) =>
@@ -497,8 +565,7 @@ export const v1 = new Elysia({ prefix: "/v1" })
 	.get(
 		"/game/:id/plays",
 		async (ctx) => {
-			if (isPreviewId(ctx.params.id))
-				return notFound(ctx.set, "play-by-play");
+			if (isPreviewId(ctx.params.id)) return notFound(ctx.set, "play-by-play");
 			const served = await getPlays(ctx.params.id);
 			return served ? respond(ctx, served) : notFound(ctx.set, "play-by-play");
 		},
