@@ -490,9 +490,9 @@ export const v1 = new Elysia({ prefix: "/v1" })
 			}),
 		},
 	)
-	// Accept NCAA's corrected box score for a game flagged as ncaa-correction.
+	// Accept NCAA's corrected box score for a game flagged as ncaa-correction (WordPress Data Checks or admin key).
 	.post("/admin/verify/apply/:id", async ({ request, params, set }) => {
-		if (!adminAuthorized(request)) return forbidden(set);
+		if (!newsPushAuthorized(request)) return forbidden(set);
 		set.headers["Cache-Control"] = "no-store";
 		const updatedAt = await applyCorrection(params.id);
 		if (!updatedAt) return notFound(set, "box score");
