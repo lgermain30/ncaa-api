@@ -3,7 +3,9 @@ import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
+import { OfflineBanner } from '@/components/OfflineBanner';
 import { installAppHeaders } from '@/lib/device';
+import { installSavedStorage } from '@/lib/savedStore';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -19,6 +21,7 @@ export const unstable_settings = {
 SplashScreen.preventAutoHideAsync();
 
 installAppHeaders();
+installSavedStorage();
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -54,6 +57,7 @@ function RootLayoutNav() {
         <Stack.Screen name="help" options={{ presentation: 'modal', title: 'Help & About' }} />
         <Stack.Screen name="legal/[doc]" options={{ presentation: 'modal' }} />
       </Stack>
+      <OfflineBanner />
     </ThemeProvider>
   );
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { getOfflineSince, subscribeOffline } from '@/lib/saved';
 import type { V1Envelope } from '@/lib/types';
 
 export interface V1State<T> {
@@ -63,12 +64,14 @@ export function useV1<T>(
   const loadRef = useRef(load);
   loadRef.current = load;
   const inFlight = useRef(false);
+  const loadedOffline = useRef(false);
 
   useEffect(() => {
     const ctrl = new AbortController();
     inFlight.current = true;
     loadWithRetry(() => loadRef.current(ctrl.signal), ctrl.signal)
       .then((env) => {
+        loadedOffline.current = getOfflineSince() !== null;
         setResult({ key, data: env.data, updatedAt: env.meta.updatedAt, stale: env.meta.stale, error: null });
       })
       .catch((err: unknown) => {
@@ -92,6 +95,19 @@ export function useV1<T>(
     }, intervalMs);
     return () => clearInterval(t);
   }, [intervalMs, key]);
+
+  // Data loaded while offline may be a saved copy: reload it once the server answers again,
+  // so screens that don't poll don't keep a saved copy after the offline notice clears.
+  useEffect(
+    () =>
+      subscribeOffline(() => {
+        if (getOfflineSince() === null && loadedOffline.current && !inFlight.current) {
+          loadedOffline.current = false;
+          setTick((n) => n + 1);
+        }
+      }),
+    [],
+  );
 
   const refresh = useCallback(() => setTick((n) => n + 1), []);
   const current = result && result.key === key ? result : null;
