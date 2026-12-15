@@ -239,37 +239,36 @@ const substantial = (p: WebLeaderPlayer) =>
 		p.saves,
 	) >= 5;
 
-const statLine = (p: WebLeaderPlayer) =>
+/** The columns both sources (NCAA box scores, school stats) always carry. */
+const coreLine = (p: WebLeaderPlayer) =>
+	[p.gamesPlayed, p.goals, p.assists, p.shots, p.saves, p.goalsAllowed].join(
+		"|",
+	);
+
+const filled = (p: WebLeaderPlayer) =>
 	[
-		p.gamesPlayed,
-		p.goals,
-		p.assists,
-		p.shots,
 		p.groundBalls,
 		p.turnovers,
 		p.causedTurnovers,
 		p.drawControls,
 		p.faceoffsWon,
 		p.faceoffsTaken,
-		p.saves,
-		p.goalsAllowed,
-	].join("|");
+	].filter((n) => n > 0).length;
 
 /**
  * The website keeps one row per (team, name key), so a player whose name is
  * spelled two ways across sources (NCAA "RILEY BLOCK" vs school "Rylie Block")
  * arrives twice with the same season line. Collapse such pairs: same team,
- * identical substantial stat line, one all-caps and one mixed-case spelling of
- * the same surname with a first name a few letters off. The
- * NCAA box-score spelling (all caps) is kept, title-cased, since it matched
- * the school roster in every case checked.
+ * same substantial games/goals/assists/shots/saves line, one all-caps and one mixed-case spelling of
+ * the same surname with a first name a few letters off. The row
+ * with the fuller line is kept under the NCAA box-score spelling (title-cased),
+ * which matched the school roster in every case checked.
  */
 export function dedupePlayers(players: WebLeaderPlayer[]): WebLeaderPlayer[] {
 	const groups = new Map<string, WebLeaderPlayer[]>();
 	for (const p of players) {
-		const line = statLine(p);
 		if (!substantial(p)) continue;
-		const k = `${p.team}|${line}`;
+		const k = `${p.team}|${coreLine(p)}`;
 		groups.set(k, [...(groups.get(k) ?? []), p]);
 	}
 	const drop = new Set<WebLeaderPlayer>();
@@ -282,10 +281,10 @@ export function dedupePlayers(players: WebLeaderPlayer[]): WebLeaderPlayer[] {
 				const b = g[j];
 				if (drop.has(a) || drop.has(b)) continue;
 				if (!sameSpelledPlayer(a.name, b.name)) continue;
-				const [keep, lose] =
-					allCaps(b.name) && !allCaps(a.name) ? [b, a] : [a, b];
+				const [keep, lose] = filled(b) > filled(a) ? [b, a] : [a, b];
+				const caps = allCaps(a.name) ? a : b;
 				drop.add(lose);
-				if (allCaps(keep.name)) rename.set(keep, titleCase(keep.name));
+				rename.set(keep, titleCase(caps.name));
 			}
 		}
 	}
