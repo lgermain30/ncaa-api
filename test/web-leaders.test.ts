@@ -231,7 +231,7 @@ describe("dedupePlayers", () => {
 	const line = { gamesPlayed: 16, goals: 96, assists: 16, shots: 192 };
 	test("collapses one player spelled two ways; keeps the NCAA spelling title-cased", () => {
 		const out = dedupePlayers([
-			player({ name: "Rylie Block", team: "lycoming", ...line }),
+			player({ name: "Rylie Block", team: "lycoming", ...line, turnovers: 64 }),
 			player({ name: "RILEY BLOCK", team: "lycoming", ...line }),
 			player({
 				name: "Kenzie Todd",
@@ -240,7 +240,10 @@ describe("dedupePlayers", () => {
 				goals: 94,
 			}),
 		]);
-		expect(out.map((p) => p.name)).toEqual(["Riley Block", "Kenzie Todd"]);
+		expect(out.map((p) => [p.name, p.turnovers])).toEqual([
+			["Riley Block", 64],
+			["Kenzie Todd", 0],
+		]);
 	});
 	test("keeps different players who happen to share a stat line", () => {
 		const out = dedupePlayers([
