@@ -191,9 +191,94 @@ function pick(
 	return [...new Set([...byTotal, ...byAvg])];
 }
 
+const nameKey = (n: string) => n.toLowerCase().replace(/[^a-z]/g, "");
+const allCaps = (n: string) => n === n.toUpperCase() && /[A-Z]/.test(n);
+const titleCase = (n: string) =>
+	n
+		.toLowerCase()
+		.replace(/(^|[\s'-])([a-z])/g, (_, b, c) => b + c.toUpperCase());
+
+function editDistance(a: string, b: string): number {
+	const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+	for (let j = 1; j <= b.length; j++) d[0][j] = j;
+	for (let i = 1; i <= a.length; i++)
+		for (let j = 1; j <= b.length; j++)
+			d[i][j] = Math.min(
+				d[i - 1][j] + 1,
+				d[i][j - 1] + 1,
+				d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+			);
+	return d[a.length][b.length];
+}
+
+const lastName = (n: string) => nameKey(n.trim().split(/\s+/).pop() ?? "");
+const firstName = (n: string) => nameKey(n.trim().split(/\s+/)[0] ?? "");
+
+/** Same surname with a first name a few letters off (Riley/Rylie), or a near-identical full name. */
+function similarNames(a: string, b: string): boolean {
+	if (editDistance(nameKey(a), nameKey(b)) <= 2) return true;
+	return (
+		lastName(a) === lastName(b) && editDistance(firstName(a), firstName(b)) <= 3
+	);
+}
+
+const statLine = (p: WebLeaderPlayer) =>
+	[
+		p.gamesPlayed,
+		p.goals,
+		p.assists,
+		p.shots,
+		p.groundBalls,
+		p.turnovers,
+		p.causedTurnovers,
+		p.drawControls,
+		p.faceoffsWon,
+		p.faceoffsTaken,
+		p.saves,
+		p.goalsAllowed,
+	].join("|");
+
+/**
+ * The website keeps one row per (team, name key), so a player whose name is
+ * spelled two ways across sources (NCAA "RILEY BLOCK" vs school "Rylie Block")
+ * arrives twice with the same season line. Collapse such pairs: same team,
+ * identical non-empty stat line, same surname and a first name a few letters off. The
+ * NCAA box-score spelling (all caps) is kept, title-cased, since it matched
+ * the school roster in every case checked.
+ */
+export function dedupePlayers(players: WebLeaderPlayer[]): WebLeaderPlayer[] {
+	const groups = new Map<string, WebLeaderPlayer[]>();
+	for (const p of players) {
+		const line = statLine(p);
+		if (!/[1-9]/.test(line)) continue;
+		const k = `${p.team}|${line}`;
+		groups.set(k, [...(groups.get(k) ?? []), p]);
+	}
+	const drop = new Set<WebLeaderPlayer>();
+	const rename = new Map<WebLeaderPlayer, string>();
+	for (const g of groups.values()) {
+		if (g.length < 2) continue;
+		for (let i = 0; i < g.length; i++) {
+			for (let j = i + 1; j < g.length; j++) {
+				const a = g[i];
+				const b = g[j];
+				if (drop.has(a) || drop.has(b)) continue;
+				if (!similarNames(a.name, b.name)) continue;
+				const [keep, lose] =
+					allCaps(b.name) && !allCaps(a.name) ? [b, a] : [a, b];
+				drop.add(lose);
+				if (allCaps(keep.name)) rename.set(keep, titleCase(keep.name));
+			}
+		}
+	}
+	return players
+		.filter((p) => !drop.has(p))
+		.map((p) => (rename.has(p) ? { ...p, name: rename.get(p) as string } : p));
+}
+
 /** Player boards in lax.com's /lax-stats shape, so the app's screens work unchanged. */
 export function boardsFromWeb(w: WebLeaders): LeaderBoards {
-	const ps = w.players;
+	const ps = dedupePlayers(w.players);
 	const women = w.sport === "lacrosse-women";
 	const maxGp = Math.max(0, ...ps.map((p) => p.gamesPlayed));
 	const minGp = Math.max(1, Math.ceil(maxGp / 2));
