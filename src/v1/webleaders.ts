@@ -214,13 +214,30 @@ function editDistance(a: string, b: string): number {
 const lastName = (n: string) => nameKey(n.trim().split(/\s+/).pop() ?? "");
 const firstName = (n: string) => nameKey(n.trim().split(/\s+/)[0] ?? "");
 
-/** Same surname with a first name a few letters off (Riley/Rylie), or a near-identical full name. */
-function similarNames(a: string, b: string): boolean {
-	if (editDistance(nameKey(a), nameKey(b)) <= 2) return true;
+/**
+ * Only the two-source pattern is treated as one player: one row in the NCAA
+ * box-score spelling (all caps), the other mixed case, same surname, first
+ * name within three edits (Riley/Rylie, Aviana/Avianna). Two mixed-case
+ * teammates (Ava Smith / Mia Smith) are never merged.
+ */
+function sameSpelledPlayer(a: string, b: string): boolean {
+	if (allCaps(a) === allCaps(b)) return false;
 	return (
 		lastName(a) === lastName(b) && editDistance(firstName(a), firstName(b)) <= 3
 	);
 }
+
+/** Enough season to make an identical line between two teammates implausible. */
+const substantial = (p: WebLeaderPlayer) =>
+	p.gamesPlayed >= 3 &&
+	Math.max(
+		p.goals,
+		p.assists,
+		p.shots,
+		p.groundBalls,
+		p.drawControls,
+		p.saves,
+	) >= 5;
 
 const statLine = (p: WebLeaderPlayer) =>
 	[
@@ -242,7 +259,8 @@ const statLine = (p: WebLeaderPlayer) =>
  * The website keeps one row per (team, name key), so a player whose name is
  * spelled two ways across sources (NCAA "RILEY BLOCK" vs school "Rylie Block")
  * arrives twice with the same season line. Collapse such pairs: same team,
- * identical non-empty stat line, same surname and a first name a few letters off. The
+ * identical substantial stat line, one all-caps and one mixed-case spelling of
+ * the same surname with a first name a few letters off. The
  * NCAA box-score spelling (all caps) is kept, title-cased, since it matched
  * the school roster in every case checked.
  */
@@ -250,7 +268,7 @@ export function dedupePlayers(players: WebLeaderPlayer[]): WebLeaderPlayer[] {
 	const groups = new Map<string, WebLeaderPlayer[]>();
 	for (const p of players) {
 		const line = statLine(p);
-		if (!/[1-9]/.test(line)) continue;
+		if (!substantial(p)) continue;
 		const k = `${p.team}|${line}`;
 		groups.set(k, [...(groups.get(k) ?? []), p]);
 	}
@@ -263,7 +281,7 @@ export function dedupePlayers(players: WebLeaderPlayer[]): WebLeaderPlayer[] {
 				const a = g[i];
 				const b = g[j];
 				if (drop.has(a) || drop.has(b)) continue;
-				if (!similarNames(a.name, b.name)) continue;
+				if (!sameSpelledPlayer(a.name, b.name)) continue;
 				const [keep, lose] =
 					allCaps(b.name) && !allCaps(a.name) ? [b, a] : [a, b];
 				drop.add(lose);

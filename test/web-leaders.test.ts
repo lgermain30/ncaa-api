@@ -268,10 +268,10 @@ describe("dedupePlayers", () => {
 		const line = { gamesPlayed: 12, goals: 20 };
 		expect(
 			dedupePlayers([
-				player({ name: "Jack Smith", team: "x", ...line }),
+				player({ name: "JACK SMITH", team: "x", ...line }),
 				player({ name: "Jake Smyth", team: "x", ...line }),
 				player({ name: "Jack Jones", team: "x", ...line }),
 			]).map((p) => p.name),
-		).toEqual(["Jack Smith", "Jake Smyth", "Jack Jones"]);
+		).toEqual(["JACK SMITH", "Jake Smyth", "Jack Jones"]);
 	});
 });
