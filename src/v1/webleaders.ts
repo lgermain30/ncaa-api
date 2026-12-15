@@ -229,15 +229,7 @@ function sameSpelledPlayer(a: string, b: string): boolean {
 
 /** Enough season to make an identical line between two teammates implausible. */
 const substantial = (p: WebLeaderPlayer) =>
-	p.gamesPlayed >= 3 &&
-	Math.max(
-		p.goals,
-		p.assists,
-		p.shots,
-		p.groundBalls,
-		p.drawControls,
-		p.saves,
-	) >= 5;
+	p.gamesPlayed >= 3 && Math.max(p.goals, p.assists, p.shots, p.saves) >= 5;
 
 /** The columns both sources (NCAA box scores, school stats) always carry. */
 const coreLine = (p: WebLeaderPlayer) =>
@@ -245,15 +237,18 @@ const coreLine = (p: WebLeaderPlayer) =>
 		"|",
 	);
 
+/** Columns only one source may carry; a merged pair keeps whichever row has them. */
+const SUPPLEMENTAL = [
+	"groundBalls",
+	"turnovers",
+	"causedTurnovers",
+	"drawControls",
+	"faceoffsWon",
+	"faceoffsTaken",
+] as const;
+
 const filled = (p: WebLeaderPlayer) =>
-	[
-		p.groundBalls,
-		p.turnovers,
-		p.causedTurnovers,
-		p.drawControls,
-		p.faceoffsWon,
-		p.faceoffsTaken,
-	].filter((n) => n > 0).length;
+	SUPPLEMENTAL.filter((k) => p[k] > 0).length;
 
 /**
  * The website keeps one row per (team, name key), so a player whose name is
@@ -273,6 +268,7 @@ export function dedupePlayers(players: WebLeaderPlayer[]): WebLeaderPlayer[] {
 	}
 	const drop = new Set<WebLeaderPlayer>();
 	const rename = new Map<WebLeaderPlayer, string>();
+	const fillGaps = new Map<WebLeaderPlayer, WebLeaderPlayer>();
 	for (const g of groups.values()) {
 		if (g.length < 2) continue;
 		for (let i = 0; i < g.length; i++) {
@@ -285,12 +281,20 @@ export function dedupePlayers(players: WebLeaderPlayer[]): WebLeaderPlayer[] {
 				const caps = allCaps(a.name) ? a : b;
 				drop.add(lose);
 				rename.set(keep, titleCase(caps.name));
+				fillGaps.set(keep, lose);
 			}
 		}
 	}
 	return players
 		.filter((p) => !drop.has(p))
-		.map((p) => (rename.has(p) ? { ...p, name: rename.get(p) as string } : p));
+		.map((p) => {
+			const other = fillGaps.get(p);
+			if (!other) return p;
+			const merged = { ...p, name: rename.get(p) ?? p.name };
+			for (const k of SUPPLEMENTAL)
+				if (!merged[k] && other[k]) merged[k] = other[k];
+			return merged;
+		});
 }
 
 /** Player boards in lax.com's /lax-stats shape, so the app's screens work unchanged. */
