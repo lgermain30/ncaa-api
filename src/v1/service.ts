@@ -335,6 +335,12 @@ export async function getGameById(id: string): Promise<Served<V1Game> | null> {
 	const now = Date.now();
 	const stored = await getGame(id);
 	if (
+		stored?.game.sport &&
+		!(LACROSSE_SPORTS as readonly string[]).includes(stored.game.sport)
+	) {
+		return null;
+	}
+	if (
 		stored &&
 		!isStale(stored.updatedAt, freshnessMs(stored.game, now), now)
 	) {
@@ -347,8 +353,19 @@ export async function getGameById(id: string): Promise<Served<V1Game> | null> {
 			return stored
 				? { data: stored.game, updatedAt: stored.updatedAt, stale: false }
 				: null;
-		const gcAny = gc as { sportUrl?: string; division?: number | string };
+		const gcAny = gc as {
+			sportUrl?: string;
+			sportCode?: string;
+			division?: number | string;
+		};
 		const sport = stored?.game.sport ?? gcAny.sportUrl ?? "";
+		const sportCode = (gcAny.sportCode ?? "").toUpperCase();
+		if (
+			(sport && !(LACROSSE_SPORTS as readonly string[]).includes(sport)) ||
+			(sportCode && sportCode !== "MLA" && sportCode !== "WLA")
+		) {
+			return null;
+		}
 		const division =
 			stored?.game.division ??
 			(gcAny.division !== undefined ? `d${gcAny.division}` : "");
