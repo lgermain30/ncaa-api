@@ -1303,12 +1303,16 @@ export async function getTeam(
 		).catch(() => []);
 		// Results already known (stored NCAA finals) stay; the school's page adds the rest.
 		const played = team.schedule;
-		// A ±1 day match (timezone drift) only counts against the same opponent.
+		// Same opponent when both sides know it; a ±1 day match (timezone
+		// drift) only counts against the same opponent.
+		const sameOpponent = (p: V1TeamGame, g: V1TeamGame) =>
+			p.opponent.id && g.opponent.id
+				? p.opponent.id === g.opponent.id
+				: p.opponent.name.toLowerCase() === g.opponent.name.toLowerCase();
 		const sameGame = (p: V1TeamGame, g: V1TeamGame) =>
-			p.date === g.date ||
-			(adjacentDates(p.date).includes(g.date) &&
-				((!!p.opponent.id && p.opponent.id === g.opponent.id) ||
-					p.opponent.name.toLowerCase() === g.opponent.name.toLowerCase()));
+			p.date === g.date
+				? !p.opponent.id || !g.opponent.id || sameOpponent(p, g)
+				: adjacentDates(p.date).includes(g.date) && sameOpponent(p, g);
 		const addMissing = !played.length || laxBroken || preseason;
 		const upcoming = addMissing
 			? school.filter((g) => !played.some((p) => sameGame(p, g)))

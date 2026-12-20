@@ -868,9 +868,10 @@ export function patchFrom(
 		if (t) patch.startTime = t;
 	}
 	if (!game.venue) {
-		const v =
-			home?.at === "H" ? home.venue : away?.at === "N" ? away.venue : null;
-		if (v) patch.venue = { name: v, city: "", state: "" };
+		const src = home?.at === "H" ? home : away?.at === "N" ? away : null;
+		const [city = "", state = ""] = (src?.city ?? "").split(", ");
+		if (src?.venue || src?.city)
+			patch.venue = { name: src.venue ?? "", city, state };
 	}
 	return patch;
 }
@@ -1054,7 +1055,10 @@ export async function withOpponentVenues(
 				const stored = await getBio<StoredSchoolSchedule | null>(
 					scheduleKey(sport, oppId, season),
 				);
-				if (scheduleStale(stored))
+				// Stale copies refresh in the background; a never-fetched opponent
+				// waits for its own page to be viewed (refreshing here would stall
+				// that first view's 12 s wait while it looks the team up).
+				if (stored && scheduleStale(stored))
 					void refreshSchedule(sport, division, oppId, season).catch(() => {});
 				return officialEvents(stored?.data?.events ?? [], season);
 			})();
