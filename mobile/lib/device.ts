@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import * as Updates from 'expo-updates';
 import { Platform } from 'react-native';
 import { setAppHeaders } from './api';
 import { kv } from './kv';
@@ -21,9 +22,19 @@ function deviceId(): string {
   }
 }
 
+/** "01a293c8" for an OTA update, "embedded" for the bundle shipped in the store build. */
+export function updateLabel(): string {
+  try {
+    if (Updates.isEmbeddedLaunch || !Updates.updateId) return 'embedded';
+    return Updates.updateId.replace(/-/g, '').slice(0, 8);
+  } catch {
+    return 'dev';
+  }
+}
+
 export function installAppHeaders() {
   setAppHeaders({
     'x-cln-device': deviceId(),
-    'x-cln-app': `${Platform.OS}/${Constants.expoConfig?.version ?? '0'}`,
+    'x-cln-app': `${Platform.OS}/${Constants.expoConfig?.version ?? '0'}+${updateLabel()}`,
   });
 }

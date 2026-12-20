@@ -1,9 +1,13 @@
+import Constants from 'expo-constants';
+import * as Updates from 'expo-updates';
 import * as WebBrowser from 'expo-web-browser';
+import { useState } from 'react';
 import { Link } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View as RNView } from 'react-native';
 
 import { Text, useThemeColor } from '@/components/Themed';
 import { API_BASE } from '@/lib/api';
+import { updateLabel } from '@/lib/device';
 import { favoriteFor, useFollows } from '@/lib/favorites';
 
 const LINKS: { label: string; url: string }[] = [
@@ -17,6 +21,25 @@ export default function MoreScreen() {
   const border = useThemeColor({}, 'border');
   const muted = useThemeColor({}, 'muted');
   const follows = useFollows();
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const checkForUpdate = async () => {
+    setUpdateMsg('Checking…');
+    try {
+      const res = await Updates.checkForUpdateAsync();
+      if (!res.isAvailable) {
+        setUpdateMsg('Up to date');
+        return;
+      }
+      setUpdateMsg('Downloading…');
+      await Updates.fetchUpdateAsync();
+      setUpdateMsg('Restarting…');
+      await Updates.reloadAsync();
+    } catch (e) {
+      setUpdateMsg(`Update failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  const label = updateLabel();
+  const built = Updates.createdAt && label !== 'embedded' ? ` (${Updates.createdAt.toLocaleDateString()})` : '';
   const rowBorder = { borderTopColor: border, borderTopWidth: StyleSheet.hairlineWidth };
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -79,6 +102,13 @@ export default function MoreScreen() {
         </Text>
       </RNView>
 
+      <Pressable onPress={checkForUpdate}>
+        <Text style={[styles.note, { color: muted }]}>
+          CLN Lacrosse {Constants.expoConfig?.version ?? '?'} · {label === 'embedded' ? 'built-in bundle' : `update ${label}${built}`}
+          {'\n'}
+          {updateMsg ?? 'Tap to check for updates'}
+        </Text>
+      </Pressable>
       <Text style={[styles.note, { color: muted }]}>
         Scores, box scores and play-by-play are official NCAA data served by the CLN data API ({API_BASE.replace('https://', '')}).
       </Text>
