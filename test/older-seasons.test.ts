@@ -74,3 +74,66 @@ describe("olderSeasons", () => {
 		).toEqual(["2014", "2016", "2023", "2024", "2025", "2026"]);
 	});
 });
+
+describe("schedule venues", () => {
+	const g = (venue: V1Game["venue"]) =>
+		({ venue }) as unknown as Pick<V1Game, "venue">;
+	test("gameLocation gives the NCAA venue name and City, ST", async () => {
+		const { gameLocation } = await import("../src/v1/teams");
+		expect(
+			gameLocation(g({ name: "Dorrance Field", city: "Chapel Hill", state: "NC" })),
+		).toEqual({ venue: "Dorrance Field", city: "Chapel Hill, NC" });
+		expect(gameLocation(g({ name: "", city: "Ithaca", state: "" }))).toEqual({
+			venue: null,
+			city: "Ithaca",
+		});
+		expect(gameLocation(g(null))).toEqual({});
+	});
+
+	test("scheduleFromFinals carries the venue of a stored final", () => {
+		const f = final("1", "2019-03-02", side("utica", 12), side("alfred", 7));
+		f.game = {
+			...f.game,
+			venue: { name: "Gaetano Stadium", city: "Utica", state: "NY" },
+		};
+		expect(scheduleFromFinals("utica", [f], () => null)[0]).toMatchObject({
+			venue: "Gaetano Stadium",
+			city: "Utica, NY",
+		});
+	});
+
+	test("withSchoolDetails adds venue/TV/time to a lax.com row without moving it", async () => {
+		const { withSchoolDetails } = await import("../src/v1/teams");
+		const row = (o: Partial<import("../src/v1/teams").V1TeamGame>) =>
+			({
+				date: "2027-02-06",
+				time: "12:00 AM",
+				opponent: { id: "penn-state", name: "Penn State", seoName: null, rank: null },
+				home: false,
+				final: false,
+				score: null,
+				result: null,
+				playoff: null,
+				...o,
+			}) as import("../src/v1/teams").V1TeamGame;
+		const same = (a: typeof row extends (...a: never) => infer R ? R : never, b: typeof a) =>
+			a.date === b.date;
+		const [out] = withSchoolDetails(
+			[row({})],
+			[row({ time: "1:00 PM", venue: "Panzer Stadium", tv: "B1G+", neutral: false })],
+			same,
+		);
+		expect(out).toMatchObject({
+			time: "1:00 PM",
+			venue: "Panzer Stadium",
+			tv: "B1G+",
+			neutral: false,
+			home: false,
+		});
+		// a known lax.com time wins; an unmatched row is untouched
+		expect(
+			withSchoolDetails([row({ time: "3:00 PM" })], [row({ time: "1:00 PM" })], same)[0].time,
+		).toBe("3:00 PM");
+		expect(withSchoolDetails([row({})], [], same)[0]).toEqual(row({}));
+	});
+});

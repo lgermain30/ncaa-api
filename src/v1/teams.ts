@@ -86,7 +86,10 @@ export interface V1TeamGame {
 	gameId?: string | null;
 	/** Set on schedules read from the school's site (next season) */
 	neutral?: boolean;
+	/** Venue name, from the school's schedule page or the stored NCAA game */
 	venue?: string | null;
+	/** "Oxford, OH" from the stored NCAA game; null when unknown */
+	city?: string | null;
 	tv?: string | null;
 }
 
@@ -1170,8 +1173,16 @@ async function withNcaaGames(team: V1TeamDetail): Promise<V1TeamDetail> {
 				match.game.home === match.them ? match.game.away : match.game.home;
 			seoName = us.seoName || null;
 		}
+		const loc = gameLocation(match.game);
+		const ncaaTime =
+			match.game.startTime && match.game.startTime !== "TBA"
+				? match.game.startTime
+				: null;
 		schedule.push({
 			...withNcaaResult(g, match.game, match.them),
+			time: knownTime(g.time) ?? ncaaTime ?? g.time,
+			venue: g.venue ?? loc.venue ?? null,
+			city: g.city ?? loc.city ?? null,
 			opponent: {
 				...g.opponent,
 				seoName: match.them.seoName || g.opponent.seoName,
@@ -1296,14 +1307,16 @@ export async function getTeam(
 				((!!p.opponent.id && p.opponent.id === g.opponent.id) ||
 					p.opponent.name.toLowerCase() === g.opponent.name.toLowerCase()));
 		const upcoming = school.filter((g) => !played.some((p) => sameGame(p, g)));
+		const detailed = withSchoolDetails(played, school, sameGame);
 		if (upcoming.length)
 			team = {
 				...team,
-				schedule: [...played, ...upcoming].sort((a, b) =>
+				schedule: [...detailed, ...upcoming].sort((a, b) =>
 					a.date.localeCompare(b.date),
 				),
 				scheduleSource: "school",
 			};
+		else if (school.length) team = { ...team, schedule: detailed };
 	}
 	const withBio = await withRosterBio(sport, team, id, season);
 	const withGames = await withGamesPlayed(withBio);
@@ -1609,6 +1622,7 @@ export function scheduleFromFinals(
 			{
 				date: game.date,
 				time: null,
+				...gameLocation(game),
 				opponent: {
 					id: idOf(them.seoName),
 					name: them.shortName || them.name,
@@ -1623,6 +1637,44 @@ export function scheduleFromFinals(
 				gameId: game.id,
 			} satisfies V1TeamGame,
 		];
+	});
+}
+
+/** Venue name and "City, ST" of a stored NCAA game, when NCAA published them. */
+export function gameLocation(
+	game: Pick<V1Game, "venue">,
+): Pick<V1TeamGame, "venue" | "city"> {
+	const v = game.venue;
+	if (!v) return {};
+	const city = [v.city, v.state].filter(Boolean).join(", ");
+	return { venue: v.name || null, city: city || null };
+}
+
+/** lax.com prints midnight for games whose time it doesn't know. */
+const knownTime = (t: string | null | undefined) =>
+	t && t !== "12:00 AM" ? t : null;
+
+/**
+ * A game already on the schedule (lax.com or a stored final) takes the
+ * details only the school publishes: venue, TV, neutral site, and a start
+ * time when ours is missing. Rows are matched the same way the school's
+ * extra games are added, so nothing is duplicated or moved.
+ */
+export function withSchoolDetails(
+	played: V1TeamGame[],
+	school: V1TeamGame[],
+	sameGame: (p: V1TeamGame, g: V1TeamGame) => boolean,
+): V1TeamGame[] {
+	return played.map((p) => {
+		const g = school.find((x) => sameGame(p, x));
+		if (!g) return p;
+		return {
+			...p,
+			time: knownTime(p.time) ?? knownTime(g.time) ?? p.time,
+			neutral: p.neutral ?? g.neutral,
+			venue: p.venue ?? g.venue ?? null,
+			tv: p.tv ?? g.tv ?? null,
+		};
 	});
 }
 
