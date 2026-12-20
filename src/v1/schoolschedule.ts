@@ -937,11 +937,13 @@ export function opponentName(raw: string): string {
 /** The season's official games from the school's posted schedule, oldest first. */
 /** Schedules stored before the city/facility split kept "Vestal, N.Y." as the venue. */
 export function splitStoredLocation(e: SchoolEvent): SchoolEvent {
-	if (e.city || !e.venue) return e;
+	if (!e.venue) return e;
 	const parts = e.venue.split(",");
 	if (parts.length !== 2 || !isState(parts[1])) return e;
 	const { city } = cityOf(e.venue);
-	return city ? { ...e, venue: null, city } : e;
+	if (!city) return e;
+	if (e.city) return city === e.city ? { ...e, venue: null } : e;
+	return { ...e, venue: null, city };
 }
 
 export function officialEvents(

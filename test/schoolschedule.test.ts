@@ -341,7 +341,10 @@ describe("splitStoredLocation", () => {
 	test("a facility and an existing city are untouched", () => {
 		expect(splitStoredLocation({ ...base, venue: "UMBC Stadium" }).venue).toBe("UMBC Stadium");
 		expect(splitStoredLocation({ ...base, venue: "Garber Field, Turf 2" }).venue).toBe("Garber Field, Turf 2");
-		const both = { ...base, venue: "Gettysburg, PA", city: "Gettysburg, PA" };
+		const both = { ...base, venue: "Wilson Field", city: "Lexington, VA" };
 		expect(splitStoredLocation(both)).toBe(both);
+	});
+	test("a stored venue that repeats the city is dropped", () => {
+		expect(splitStoredLocation({ ...base, venue: "Gettysburg, Pa.", city: "Gettysburg, PA" })).toMatchObject({ venue: null, city: "Gettysburg, PA" });
 	});
 });
