@@ -26,11 +26,11 @@ export default function MoreScreen() {
     setUpdateMsg('Checking…');
     try {
       const res = await Updates.checkForUpdateAsync();
-      if (!res.isAvailable) {
-        setUpdateMsg('Up to date');
+      if (!res.isAvailable && !res.isRollBackToEmbedded) {
+        setUpdateMsg(res.reason ? `No update (${res.reason})` : 'Up to date');
         return;
       }
-      setUpdateMsg('Downloading…');
+      setUpdateMsg(res.isRollBackToEmbedded ? 'Rolling back…' : 'Downloading…');
       await Updates.fetchUpdateAsync();
       setUpdateMsg('Restarting…');
       await Updates.reloadAsync();
