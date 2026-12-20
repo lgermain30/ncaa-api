@@ -5,6 +5,7 @@ import {
 	officialEvents,
 	opponentName,
 	parseClassicSchedule,
+	splitStoredLocation,
 	parseJsonLdSchedule,
 	parseNuxtSchedule,
 	patchFrom,
@@ -329,5 +330,17 @@ describe("parseClassicSchedule location", () => {
 		const e = parseClassicSchedule(row("<span>Franklin Field</span>"), "2027")?.[0];
 		expect(e?.venue).toBe("Franklin Field");
 		expect(e?.city).toBeUndefined();
+	});
+});
+
+describe("splitStoredLocation", () => {
+	const base = { date: "2027-02-13", time: null, tv: null, at: "A" as const, opponent: "Binghamton" };
+	test("a stored City, St. venue becomes the city", () => {
+		expect(splitStoredLocation({ ...base, venue: "Vestal, N.Y." })).toMatchObject({ venue: null, city: "Vestal, NY" });
+	});
+	test("a facility and an existing city are untouched", () => {
+		expect(splitStoredLocation({ ...base, venue: "UMBC Stadium" }).venue).toBe("UMBC Stadium");
+		const both = { ...base, venue: "Gettysburg, PA", city: "Gettysburg, PA" };
+		expect(splitStoredLocation(both)).toBe(both);
 	});
 });
