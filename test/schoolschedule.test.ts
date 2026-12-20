@@ -308,3 +308,26 @@ describe("posted schedules", () => {
 		).toEqual([]);
 	});
 });
+
+describe("parseClassicSchedule location", () => {
+	const row = (loc: string) => `<li class="sidearm-schedule-game sidearm-schedule-home-game">
+		<div class="sidearm-schedule-game-opponent-date"><span>Feb 13 (Sat)</span><span>1:00 PM</span></div>
+		<div class="sidearm-schedule-game-opponent-name"><a>Dickinson</a></div>
+		<div class="sidearm-schedule-game-location">${loc}<div class="sidearm-schedule-game-opponent-promotion"><span>Promo</span></div></div></li>`;
+	test("city first, facility second", () => {
+		expect(parseClassicSchedule(row('<span>Gettysburg, PA</span> <span><a href="/f">Shirk Field at Musselman Stadium</a></span>'), "2027")?.[0]).toMatchObject({
+			venue: "Shirk Field at Musselman Stadium",
+			city: "Gettysburg, PA",
+		});
+	});
+	test("a lone City, ST is the city, not the venue", () => {
+		const e = parseClassicSchedule(row("<span>Owings Mills, MD</span>"), "2027")?.[0];
+		expect(e?.venue).toBeNull();
+		expect(e?.city).toBe("Owings Mills, MD");
+	});
+	test("a lone facility stays the venue", () => {
+		const e = parseClassicSchedule(row("<span>Franklin Field</span>"), "2027")?.[0];
+		expect(e?.venue).toBe("Franklin Field");
+		expect(e?.city).toBeUndefined();
+	});
+});

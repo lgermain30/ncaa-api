@@ -215,10 +215,12 @@ export function parseClassicSchedule(
 				clean(
 					row.find(".sidearm-schedule-game-coverage-tv-content").first().text(),
 				) || null,
-			venue:
-				clean(
-					row.find(".sidearm-schedule-game-location span").first().text(),
-				) || null,
+			...classicLocation(
+				row
+					.find(".sidearm-schedule-game-location > span")
+					.map((_, s) => clean($(s).text()))
+					.get(),
+			),
 			at: cls.includes("sidearm-schedule-home-game")
 				? "H"
 				: cls.includes("sidearm-schedule-away-game")
@@ -232,6 +234,17 @@ export function parseClassicSchedule(
 		});
 	});
 	return events.length ? events : null;
+}
+
+/** Sidearm classic lists "City, ST" first and the facility second (either may be missing). */
+function classicLocation(
+	spans: string[],
+): Pick<SchoolEvent, "venue"> & { city?: string } {
+	const [first, second] = spans.filter(Boolean);
+	if (!first) return { venue: null };
+	if (second) return { venue: second, ...cityOf(first) };
+	const { city } = cityOf(first);
+	return city ? { venue: null, city } : { venue: first };
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -1012,6 +1025,51 @@ export async function teamSchoolSchedule(
 				result: null,
 				playoff: null,
 			};
+		}),
+	);
+}
+
+/**
+ * Venue and city for games the team's own page doesn't locate, read from the
+ * opponent's stored school schedule (its home page lists its own field).
+ * Only the same date and a matching home/away side count; nothing is guessed.
+ */
+export async function withOpponentVenues(
+	sport: Sport,
+	division: Division,
+	teamId: string,
+	season: string,
+	games: V1TeamGame[],
+): Promise<V1TeamGame[]> {
+	if (!games.some((g) => !g.venue && g.opponent.id)) return games;
+	const { data: teams } = await getTeams(sport, division);
+	const me = teams.find((t) => t.id === teamId);
+	if (!me) return games;
+	const self = { name: me.name, shortName: me.name } as V1Team;
+	const cache = new Map<string, Promise<SchoolEvent[]>>();
+	const eventsOf = (oppId: string) => {
+		let p = cache.get(oppId);
+		if (!p) {
+			p = (async () => {
+				const stored = await getBio<StoredSchoolSchedule | null>(
+					scheduleKey(sport, oppId, season),
+				);
+				if (scheduleStale(stored))
+					void refreshSchedule(sport, division, oppId, season).catch(() => {});
+				return officialEvents(stored?.data?.events ?? [], season);
+			})();
+			cache.set(oppId, p);
+		}
+		return p;
+	};
+	return Promise.all(
+		games.map(async (g) => {
+			if (g.venue || !g.opponent.id) return g;
+			const e = matchEvent(await eventsOf(g.opponent.id), g.date, self);
+			if (!e || !e.at) return g;
+			const sideMatches = e.at === "N" ? !!g.neutral : (e.at === "H") === !g.home;
+			if (!sideMatches || (!e.venue && !e.city)) return g;
+			return { ...g, venue: e.venue ?? null, city: g.city ?? e.city ?? null };
 		}),
 	);
 }

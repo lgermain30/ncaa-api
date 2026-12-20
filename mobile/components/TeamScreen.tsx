@@ -316,12 +316,17 @@ function ScheduleRow({
             </Text>
           </RNView>
         ) : (
-          <Text style={[styles.sTime, { color: CHN_ORANGE }]} numberOfLines={2}>
-            {gameDate(g.date)} - {gameTime(g.time)}
-          </Text>
+          <>
+            <Text style={[styles.sTime, { color: CHN_ORANGE }]} numberOfLines={1}>
+              {gameDate(g.date)}
+            </Text>
+            <Text style={[styles.sTime, { color: CHN_ORANGE }]} numberOfLines={1}>
+              {gameTime(g.time)}
+            </Text>
+          </>
         )}
         {g.final ? (
-          <Text style={[styles.sSub, { color: muted }]} numberOfLines={1}>
+          <Text style={[styles.sSub, { color: muted }]} numberOfLines={2}>
             {gameDate(g.date)}
             {gameTime(g.time) !== "TBA" ? ` - ${gameTime(g.time)}` : ""}
           </Text>

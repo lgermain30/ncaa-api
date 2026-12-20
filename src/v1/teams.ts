@@ -24,7 +24,7 @@ import {
 	refreshRosterBio,
 	type StoredRosterBio,
 } from "./rosterbio";
-import { teamSchoolSchedule } from "./schoolschedule";
+import { teamSchoolSchedule, withOpponentVenues } from "./schoolschedule";
 import {
 	getSchoolStats,
 	refreshSchoolStats,
@@ -1293,7 +1293,7 @@ export async function getTeam(
 	// Before a season starts lax.com often lists only some games (those its
 	// opponents posted), so the school's full schedule fills in the rest.
 	const preseason = !team.schedule.some((g) => g.final);
-	if (season >= now && (!team.schedule.length || laxBroken || preseason)) {
+	if (season >= now) {
 		const school = await teamSchoolSchedule(
 			sport,
 			division,
@@ -1309,7 +1309,10 @@ export async function getTeam(
 			(adjacentDates(p.date).includes(g.date) &&
 				((!!p.opponent.id && p.opponent.id === g.opponent.id) ||
 					p.opponent.name.toLowerCase() === g.opponent.name.toLowerCase()));
-		const upcoming = school.filter((g) => !played.some((p) => sameGame(p, g)));
+		const addMissing = !played.length || laxBroken || preseason;
+		const upcoming = addMissing
+			? school.filter((g) => !played.some((p) => sameGame(p, g)))
+			: [];
 		const detailed = withSchoolDetails(played, school, sameGame);
 		if (upcoming.length)
 			team = {
@@ -1320,6 +1323,17 @@ export async function getTeam(
 				scheduleSource: "school",
 			};
 		else if (school.length) team = { ...team, schedule: detailed };
+		const located = team;
+		team = {
+			...located,
+			schedule: await withOpponentVenues(
+				sport,
+				division,
+				id,
+				season,
+				located.schedule,
+			).catch(() => located.schedule),
+		};
 	}
 	const withBio = await withRosterBio(sport, team, id, season);
 	const withGames = await withGamesPlayed(withBio);
