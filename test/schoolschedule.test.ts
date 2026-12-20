@@ -32,6 +32,7 @@ describe("school schedule", () => {
 				opponent: 5,
 				media: 7,
 				facility: 9,
+				location: 10,
 			},
 			"2026-02-27T16:00:00",
 			"4 p.m.",
@@ -42,6 +43,7 @@ describe("school schedule", () => {
 			{ tv: 8 },
 			"ESPN+",
 			null,
+			"Princeton, N.J.",
 		]);
 		expect(parseNuxtSchedule(html)).toEqual([
 			{
@@ -49,6 +51,7 @@ describe("school schedule", () => {
 				time: "4:00 PM",
 				tv: "ESPN+",
 				venue: null,
+				city: "Princeton, NJ",
 				at: "A",
 				opponent: "#10/#7 Princeton",
 			},

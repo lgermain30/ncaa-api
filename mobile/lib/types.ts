@@ -1,9 +1,9 @@
 // Mirrors ncaa-api/src/v1/types.ts — the public /v1 contract.
 
-export type GameState = 'pre' | 'live' | 'final' | 'postponed' | 'canceled';
+export type GameState = "pre" | "live" | "final" | "postponed" | "canceled";
 
-export type Sport = 'lacrosse-men' | 'lacrosse-women';
-export type Division = 'd1' | 'd2' | 'd3';
+export type Sport = "lacrosse-men" | "lacrosse-women";
+export type Division = "d1" | "d2" | "d3";
 
 export interface V1Team {
   id: string | null;
@@ -41,7 +41,12 @@ export interface V1Venue {
 }
 
 export interface V1Odds {
-  spread: { home: number; away: number; homePrice: number | null; awayPrice: number | null };
+  spread: {
+    home: number;
+    away: number;
+    homePrice: number | null;
+    awayPrice: number | null;
+  };
   book: string;
   updatedAt: string;
 }
@@ -57,7 +62,7 @@ export interface V1Game {
   home: V1Team;
   away: V1Team;
   linescore: V1Linescore[];
-  linescoreSource: 'ncaa' | 'pbp';
+  linescoreSource: "ncaa" | "pbp";
   venue: V1Venue | null;
   broadcast: { network: string | null; liveVideo: boolean };
   attendance: number | null;
@@ -133,29 +138,29 @@ export interface V1Boxscore {
   teamStats: V1TeamLine[];
   players: V1PlayerLine[];
   derived: {
-    faceoffs: 'pbp' | 'none';
-    saves: 'pbp' | 'none';
-    clears: 'pbp' | 'none';
+    faceoffs: "pbp" | "none";
+    saves: "pbp" | "none";
+    clears: "pbp" | "none";
     /** 'none' when NCAA published no ground balls / turnovers for anyone */
-    groundBalls: 'box' | 'none';
-    turnovers: 'box' | 'none';
+    groundBalls: "box" | "none";
+    turnovers: "box" | "none";
   };
   updatedAt: string;
 }
 
 export type PlayType =
-  | 'goal'
-  | 'shot'
-  | 'save'
-  | 'faceoff'
-  | 'groundball'
-  | 'turnover'
-  | 'clear'
-  | 'penalty'
-  | 'timeout'
-  | 'period'
-  | 'lineup'
-  | 'other';
+  | "goal"
+  | "shot"
+  | "save"
+  | "faceoff"
+  | "groundball"
+  | "turnover"
+  | "clear"
+  | "penalty"
+  | "timeout"
+  | "period"
+  | "lineup"
+  | "other";
 
 export interface V1Play {
   id: string;
@@ -186,12 +191,12 @@ export interface V1Envelope<T> {
 }
 
 export type GameEventType =
-  | 'game.new'
-  | 'game.state'
-  | 'game.score'
-  | 'game.clock'
-  | 'game.linescore'
-  | 'game.details';
+  | "game.new"
+  | "game.state"
+  | "game.score"
+  | "game.clock"
+  | "game.linescore"
+  | "game.details";
 
 export interface GameEvent {
   id: number;
@@ -204,10 +209,10 @@ export interface GameEvent {
   status: V1GameStatus;
   home: { id: string | null; name: string; score: number | null };
   away: { id: string | null; name: string; score: number | null };
-  scored?: { side: 'home' | 'away'; by: number };
+  scored?: { side: "home" | "away"; by: number };
   previousState?: GameState;
   linescore?: V1Linescore[];
-  details?: ('boxscore' | 'plays')[];
+  details?: ("boxscore" | "plays")[];
 }
 
 export interface StandingsRow {
@@ -302,11 +307,16 @@ export interface V1TeamSummary {
 export interface V1TeamGame {
   date: string;
   time: string | null;
-  opponent: { id: string | null; name: string; seoName: string | null; rank: number | null };
+  opponent: {
+    id: string | null;
+    name: string;
+    seoName: string | null;
+    rank: number | null;
+  };
   home: boolean;
   final: boolean;
   score: { us: number; them: number } | null;
-  result: 'W' | 'L' | 'T' | null;
+  result: "W" | "L" | "T" | null;
   playoff: string | null;
   /** NCAA game id when the game is in our stored NCAA results */
   gameId?: string | null;
@@ -315,6 +325,8 @@ export interface V1TeamGame {
   venue?: string | null;
   /** "Oxford, OH" when the venue's city is known */
   city?: string | null;
+  /** Final decided in overtime */
+  ot?: boolean;
   tv?: string | null;
 }
 
@@ -363,7 +375,7 @@ export interface V1TeamDetail {
   seasons: string[];
   schedule: V1TeamGame[];
   roster: V1RosterPlayer[];
-  rosterSource: 'school' | 'lax';
+  rosterSource: "school" | "lax";
   rosterSeason: string | null;
   /** Season stat lines for players not on the listed (next-season) roster. */
   formerPlayers?: V1RosterPlayer[];
@@ -409,7 +421,12 @@ export interface V1MatchupTeam {
     penalties: number;
     penaltyMinutes: number;
   };
-  roster: { players: number; avgHeightIn: number | null; avgWeight: number | null; classes: Record<string, number> } | null;
+  roster: {
+    players: number;
+    avgHeightIn: number | null;
+    avgWeight: number | null;
+    classes: Record<string, number>;
+  } | null;
 }
 
 export interface V1Series {
@@ -417,7 +434,14 @@ export interface V1Series {
   awayWins: number;
   homeWins: number;
   ties: number;
-  games: { gameId: string; date: string; homeSeoName: string | null; homeScore: number; awayScore: number; winner: string | null }[];
+  games: {
+    gameId: string;
+    date: string;
+    homeSeoName: string | null;
+    homeScore: number;
+    awayScore: number;
+    winner: string | null;
+  }[];
 }
 
 export interface V1Matchup {

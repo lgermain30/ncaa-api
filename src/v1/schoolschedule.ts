@@ -2,6 +2,7 @@ import * as cheerio from "cheerio";
 import { TieredCache } from "../cache";
 import { getBio, upsertBio } from "../store";
 import { upstreamFetch } from "../upstream";
+import { formatHometown } from "./hometown";
 import { withPostedSchedule } from "./postedschedules";
 import { hostOf, PATHS, resolveHost } from "./rosterbio";
 import {
@@ -31,6 +32,8 @@ export interface SchoolEvent {
 	time: string | null;
 	tv: string | null;
 	venue: string | null;
+	/** "Towson, MD" when the page lists the game's city; absent on older stored rows */
+	city?: string | null;
 	/** home / away / neutral from the school's point of view */
 	at: "H" | "A" | "N" | null;
 	opponent: string;
@@ -118,6 +121,12 @@ function field(arr: Devalue, obj: unknown, key: string): unknown {
 		: null;
 }
 
+/** "Chapel Hill, N.C." → { city: "Chapel Hill, NC" }; nothing when the page has no city. */
+function cityOf(raw: unknown): { city?: string } {
+	const c = formatHometown(clean(raw));
+	return c && c.includes(", ") ? { city: c } : {};
+}
+
 export function parseNuxtSchedule(html: string): SchoolEvent[] | null {
 	const m = html.match(
 		/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/,
@@ -145,6 +154,7 @@ export function parseNuxtSchedule(html: string): SchoolEvent[] | null {
 				deref(arr, o.tbd) === true ? null : normalizeTime(deref(arr, o.time)),
 			tv: clean(field(arr, o.media, "tv")) || null,
 			venue: clean(field(arr, o.facility, "title")) || null,
+			...cityOf(deref(arr, o.location)),
 			at: atOf(deref(arr, o.location_indicator)),
 			opponent: clean(field(arr, o.opponent, "title")),
 		});
@@ -283,6 +293,7 @@ export function wmtEventsToSchool(
 			time: r.tba ? null : lp.time,
 			tv: null,
 			venue: clean(r.venue) || clean(r.location) || null,
+			...(clean(r.venue) ? cityOf(r.location) : {}),
 			at:
 				r.neutral_event || vt === "neutral"
 					? "N"
@@ -460,6 +471,17 @@ export function parseJsonLdSchedule(
 				time,
 				tv: null,
 				venue: clean(loc?.name) || null,
+				...cityOf(
+					loc?.address && typeof loc.address === "object"
+						? [
+								(loc.address as Record<string, unknown>).addressLocality,
+								(loc.address as Record<string, unknown>).addressRegion,
+							]
+								.map(clean)
+								.filter(Boolean)
+								.join(", ")
+						: null,
+				),
 				at,
 				opponent,
 			});
@@ -983,6 +1005,7 @@ export async function teamSchoolSchedule(
 				home: e.at !== "A",
 				neutral: e.at === "N",
 				venue: e.venue,
+				city: e.city ?? null,
 				tv: e.tv,
 				final: false,
 				score: null,
