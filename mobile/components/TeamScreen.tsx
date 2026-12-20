@@ -298,17 +298,11 @@ function ScheduleRow({
         ) : (
           <Text style={[styles.sTime, { color: "#d9531e" }]} numberOfLines={1}>
             {gameDate(g.date)}
-            {g.time ? ` - ${g.time}` : ""}
+            {` - ${gameTime(g.time)}`}
           </Text>
         )}
-        <Text style={[styles.sSub, { color: muted }]} numberOfLines={1}>
-          {g.final
-            ? gameDate(g.date)
-            : g.neutral
-              ? g.venue || "Neutral"
-              : g.home
-                ? "Home"
-                : "Away"}
+        <Text style={[styles.sSub, { color: muted }]} numberOfLines={2}>
+          {g.final ? gameDate(g.date) : gameWhere(g)}
           {!g.final && g.tv ? ` · ${g.tv}` : ""}
           {g.playoff ? ` · ${g.playoff}` : ""}
         </Text>
@@ -316,6 +310,18 @@ function ScheduleRow({
       <ScheduleSide t={home} right onPress={home === them ? open : undefined} />
     </RNView>
   );
+}
+
+/** lax.com prints midnight for a game whose time isn't set yet. */
+function gameTime(t: string | null | undefined): string {
+  return t && t !== "12:00 AM" ? t.replace(/^0/, "") : "TBA";
+}
+
+/** "Panzer Stadium - University Park, PA" (CHN style), else Home / Away / Neutral. */
+function gameWhere(g: V1TeamGame): string {
+  const place = [g.venue, g.city].filter(Boolean).join(" - ");
+  if (place) return place;
+  return g.neutral ? "Neutral" : g.home ? "Home" : "Away";
 }
 
 function RosterRow({
@@ -988,7 +994,7 @@ const styles = StyleSheet.create({
   },
   sTime: { fontSize: 14, fontWeight: "700" },
   sScore: { fontSize: 16, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  sSub: { fontSize: 10, marginTop: 3 },
+  sSub: { fontSize: 10, marginTop: 3, textAlign: "center" },
 
   rRow: {
     flexDirection: "row",

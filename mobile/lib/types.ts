@@ -313,6 +313,8 @@ export interface V1TeamGame {
   /** set on next-season schedules read from the school's site */
   neutral?: boolean;
   venue?: string | null;
+  /** "Oxford, OH" when the venue's city is known */
+  city?: string | null;
   tv?: string | null;
 }
 
