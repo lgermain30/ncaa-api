@@ -174,6 +174,19 @@ describe("wentToOvertime", () => {
 		expect(wentToOvertime(at("final", "2OT"))).toBe(true);
 		expect(wentToOvertime(at("final", "4th"))).toBe(false);
 		expect(wentToOvertime(at("live", "OT"))).toBe(false);
+		const col = { period: "", home: 0, away: 0 } as V1Game["linescore"][number];
+		expect(
+			wentToOvertime({
+				...at("final", "FINAL"),
+				linescore: Array(5).fill(col),
+			}),
+		).toBe(true);
+		expect(
+			wentToOvertime({
+				...at("final", "FINAL"),
+				linescore: Array(4).fill(col),
+			}),
+		).toBe(false);
 		expect(wentToOvertime({})).toBe(false);
 	});
 });

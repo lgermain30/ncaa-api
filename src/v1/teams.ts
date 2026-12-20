@@ -1648,9 +1648,15 @@ export function scheduleFromFinals(
 const ncaaStart = (game: Pick<V1Game, "startTime">) =>
 	game.startTime && game.startTime !== "TBA" ? game.startTime : null;
 
-/** NCAA leaves the last period on a final: "OT", "2OT", "OT2"... */
-export function wentToOvertime(game: Partial<Pick<V1Game, "status">>): boolean {
-	return game.status?.state === "final" && /OT/i.test(game.status.period);
+/**
+ * NCAA leaves the last period on a final ("OT", "2OT") or, when it says
+ * "FINAL", a fifth linescore column (the matchup overtime record does the same).
+ */
+export function wentToOvertime(
+	game: Partial<Pick<V1Game, "status" | "linescore">>,
+): boolean {
+	if (game.status?.state !== "final") return false;
+	return /OT/i.test(game.status.period) || (game.linescore?.length ?? 0) > 4;
 }
 
 export function gameLocation(
