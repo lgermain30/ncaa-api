@@ -161,3 +161,9 @@ export function formatHometown(raw: string | null | undefined): string | null {
 	});
 	return [town(first), ...out].join(", ");
 }
+
+/** "N.Y.", "Md.", "PA", "Texas" — a recognised US state/province, not a town or facility. */
+export function isState(part: string): boolean {
+	const p = part.trim();
+	return !!STATES[key(p)] || (POSTAL.has(p.toUpperCase()) && p.length <= 3);
+}

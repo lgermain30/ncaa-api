@@ -2,7 +2,7 @@ import * as cheerio from "cheerio";
 import { TieredCache } from "../cache";
 import { getBio, upsertBio } from "../store";
 import { upstreamFetch } from "../upstream";
-import { formatHometown } from "./hometown";
+import { formatHometown, isState } from "./hometown";
 import { withPostedSchedule } from "./postedschedules";
 import { hostOf, PATHS, resolveHost } from "./rosterbio";
 import {
@@ -938,6 +938,8 @@ export function opponentName(raw: string): string {
 /** Schedules stored before the city/facility split kept "Vestal, N.Y." as the venue. */
 export function splitStoredLocation(e: SchoolEvent): SchoolEvent {
 	if (e.city || !e.venue) return e;
+	const parts = e.venue.split(",");
+	if (parts.length !== 2 || !isState(parts[1])) return e;
 	const { city } = cityOf(e.venue);
 	return city ? { ...e, venue: null, city } : e;
 }

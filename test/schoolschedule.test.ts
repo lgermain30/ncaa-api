@@ -340,6 +340,7 @@ describe("splitStoredLocation", () => {
 	});
 	test("a facility and an existing city are untouched", () => {
 		expect(splitStoredLocation({ ...base, venue: "UMBC Stadium" }).venue).toBe("UMBC Stadium");
+		expect(splitStoredLocation({ ...base, venue: "Garber Field, Turf 2" }).venue).toBe("Garber Field, Turf 2");
 		const both = { ...base, venue: "Gettysburg, PA", city: "Gettysburg, PA" };
 		expect(splitStoredLocation(both)).toBe(both);
 	});
