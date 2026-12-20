@@ -846,7 +846,7 @@ export function applyPatch(game: V1Game, patch: Patch): V1Game {
 	return {
 		...game,
 		startTime: patch.startTime ?? game.startTime,
-		venue: patch.venue ?? game.venue,
+		venue: game.venue ?? patch.venue ?? null,
 		broadcast: patch.network
 			? { ...game.broadcast, network: patch.network }
 			: game.broadcast,
