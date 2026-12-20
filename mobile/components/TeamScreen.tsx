@@ -982,7 +982,7 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  sSide: { width: 136, alignItems: "flex-start", gap: 6 },
+  sSide: { width: 104, alignItems: "flex-start", gap: 6 },
   sSideRight: { alignItems: "flex-end" },
   sName: { fontSize: 14, fontWeight: "700", maxWidth: "100%" },
   rank: { fontSize: 11, fontWeight: "700", color: "#3779be" },
@@ -992,7 +992,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingHorizontal: 4,
   },
-  sTime: { fontSize: 14, fontWeight: "700" },
+  sTime: { fontSize: 13, fontWeight: "700" },
   sScore: { fontSize: 16, fontWeight: "700", fontVariant: ["tabular-nums"] },
   sSub: { fontSize: 10, marginTop: 3, textAlign: "center" },
 
