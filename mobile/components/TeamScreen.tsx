@@ -18,7 +18,14 @@ import { brand } from "@/constants/Colors";
 import { useV1 } from "@/hooks/useV1";
 import { fetchGames, fetchTeam } from "@/lib/api";
 import { notify } from "@/lib/dialog";
-import { isFavorite, isWatching, MAX_WATCH, setFavorite, toggleWatch, useFollows } from "@/lib/favorites";
+import {
+  isFavorite,
+  isWatching,
+  MAX_WATCH,
+  setFavorite,
+  toggleWatch,
+  useFollows,
+} from "@/lib/favorites";
 import { personName } from "@/lib/names";
 import type {
   Division,
@@ -163,21 +170,23 @@ export function PlayerSheet({
                 {team.season} stats coming soon.
               </Text>
             ) : null}
-            {(!statRows && upcoming(team.season) ? [] : rows).map(([label, v], i) => (
-              <RNView
-                key={label}
-                style={[
-                  styles.statRow,
-                  {
-                    backgroundColor: i % 2 ? bg : card,
-                    borderBottomColor: border,
-                  },
-                ]}
-              >
-                <Text style={styles.statLabel}>{label}</Text>
-                <Text style={styles.statVal}>{v}</Text>
-              </RNView>
-            ))}
+            {(!statRows && upcoming(team.season) ? [] : rows).map(
+              ([label, v], i) => (
+                <RNView
+                  key={label}
+                  style={[
+                    styles.statRow,
+                    {
+                      backgroundColor: i % 2 ? bg : card,
+                      borderBottomColor: border,
+                    },
+                  ]}
+                >
+                  <Text style={styles.statLabel}>{label}</Text>
+                  <Text style={styles.statVal}>{v}</Text>
+                </RNView>
+              ),
+            )}
           </ScrollView>
         </View>
       ) : null}
@@ -232,7 +241,7 @@ function ScheduleSide({
     >
       <Text
         style={[styles.sName, right && { textAlign: "right" }]}
-        numberOfLines={1}
+        numberOfLines={2}
       >
         {right && t.rank ? <Text style={styles.rank}>{t.rank} </Text> : null}
         {t.name}
@@ -291,21 +300,40 @@ function ScheduleRow({
         accessibilityRole="button"
       >
         {g.final && g.score ? (
-          <Text style={[styles.sScore, { color: resultColor }]}>
-            {g.result ? `${g.result} ` : ""}
-            {awayScore} - {homeScore}
-          </Text>
+          <RNView style={styles.sScoreRow}>
+            <Text
+              style={[styles.sScore, { color: g.home ? muted : resultColor }]}
+            >
+              {awayScore}
+            </Text>
+            <Text style={[styles.sFinal, { color: CHN_ORANGE }]}>
+              {g.ot ? "FINAL OT" : "FINAL"}
+            </Text>
+            <Text
+              style={[styles.sScore, { color: g.home ? resultColor : muted }]}
+            >
+              {homeScore}
+            </Text>
+          </RNView>
         ) : (
-          <Text style={[styles.sTime, { color: "#d9531e" }]} numberOfLines={1}>
-            {gameDate(g.date)}
-            {` - ${gameTime(g.time)}`}
+          <Text style={[styles.sTime, { color: CHN_ORANGE }]} numberOfLines={2}>
+            {gameDate(g.date)} - {gameTime(g.time)}
           </Text>
         )}
+        {g.final ? (
+          <Text style={[styles.sSub, { color: muted }]} numberOfLines={1}>
+            {gameDate(g.date)}
+            {gameTime(g.time) !== "TBA" ? ` - ${gameTime(g.time)}` : ""}
+          </Text>
+        ) : null}
         <Text style={[styles.sSub, { color: muted }]} numberOfLines={2}>
-          {g.final ? gameDate(g.date) : gameWhere(g)}
-          {!g.final && g.tv ? ` · ${g.tv}` : ""}
-          {g.playoff ? ` · ${g.playoff}` : ""}
+          {gameWhere(g)}
         </Text>
+        {(!g.final && g.tv) || g.playoff ? (
+          <Text style={[styles.sSub, { color: muted }]} numberOfLines={1}>
+            {[!g.final ? g.tv : null, g.playoff].filter(Boolean).join(" · ")}
+          </Text>
+        ) : null}
       </Pressable>
       <ScheduleSide t={home} right onPress={home === them ? open : undefined} />
     </RNView>
@@ -313,6 +341,8 @@ function ScheduleRow({
 }
 
 /** lax.com prints midnight for a game whose time isn't set yet. */
+const CHN_ORANGE = "#d9531e";
+
 function gameTime(t: string | null | undefined): string {
   return t && t !== "12:00 AM" ? t.replace(/^0/, "") : "TBA";
 }
@@ -386,7 +416,10 @@ function fmtHeight(h: string | null | undefined): string {
 }
 
 function heightWeight(p: V1RosterPlayer): string {
-  return [fmtHeight(p.height) || null, p.weight != null ? `${p.weight} lbs` : null]
+  return [
+    fmtHeight(p.height) || null,
+    p.weight != null ? `${p.weight} lbs` : null,
+  ]
     .filter(Boolean)
     .join(" / ");
 }
@@ -528,7 +561,10 @@ const GOALIE_COLS: Col[] = [
 ];
 
 const nameKey = (s: string) =>
-  s.toLowerCase().replace(/\b(university|college|of|the)\b/g, "").replace(/[^a-z0-9]/g, "");
+  s
+    .toLowerCase()
+    .replace(/\b(university|college|of|the)\b/g, "")
+    .replace(/[^a-z0-9]/g, "");
 
 const ROW_H = 34;
 const NAME_W = 200;
@@ -638,7 +674,9 @@ function FrozenGrid({
 /** Women's lines carry draw controls in faceoffsWon (no draws taken). */
 const WOMEN_FIELD_COLS: Col[] = FIELD_COLS.filter(
   (c) => c.key !== "faceoffsTaken" && c.key !== "foPct",
-).map((c) => (c.key === "faceoffsWon" ? { ...c, label: "DC", wide: false } : c));
+).map((c) =>
+  c.key === "faceoffsWon" ? { ...c, label: "DC", wide: false } : c,
+);
 
 function StatsTable({
   roster,
@@ -737,7 +775,8 @@ export function TeamScreen({
     });
   };
 
-  const gamePath = teamPath === "/teams/[id]" ? "/teams/game/[id]" : "/games/[id]";
+  const gamePath =
+    teamPath === "/teams/[id]" ? "/teams/game/[id]" : "/games/[id]";
   const openGame = async (g: V1TeamGame) => {
     if (!team) return;
     if (g.gameId) {
@@ -750,7 +789,12 @@ export function TeamScreen({
       const names = [team.name, g.opponent.name].map(nameKey);
       const match = data.find((game) => {
         const seo = [game.home.seoName, game.away.seoName];
-        const nm = [game.home.name, game.away.name, game.home.shortName, game.away.shortName].map(nameKey);
+        const nm = [
+          game.home.name,
+          game.away.name,
+          game.home.shortName,
+          game.away.shortName,
+        ].map(nameKey);
         return (
           sides.every((s) => s && seo.includes(s)) ||
           names.every((n) => nm.includes(n))
@@ -764,10 +808,14 @@ export function TeamScreen({
       // no NCAA game for this date yet; fall through to the preview
     }
     if (!g.final && g.opponent.id) {
-      const [homeId, awayId] = g.home ? [team.id, g.opponent.id] : [g.opponent.id, team.id];
+      const [homeId, awayId] = g.home
+        ? [team.id, g.opponent.id]
+        : [g.opponent.id, team.id];
       router.push({
         pathname: gamePath,
-        params: { id: `preview:${sport}:${division}:${g.date}:${homeId}:${awayId}` },
+        params: {
+          id: `preview:${sport}:${division}:${g.date}:${homeId}:${awayId}`,
+        },
       });
     }
   };
@@ -812,7 +860,8 @@ export function TeamScreen({
             </Text>
             {team?.coach ? (
               <Text style={styles.recLine}>
-                Coach: <Text style={styles.recVal}>{personName(team.coach)}</Text>
+                Coach:{" "}
+                <Text style={styles.recVal}>{personName(team.coach)}</Text>
               </Text>
             ) : null}
             {team?.rank ? (
@@ -836,14 +885,19 @@ export function TeamScreen({
                 <Pressable
                   onPress={() => {
                     if (!toggleWatch(me))
-                      notify("Watch list full", `You can watch up to ${MAX_WATCH} teams per gender. Remove one on its team page first.`);
+                      notify(
+                        "Watch list full",
+                        `You can watch up to ${MAX_WATCH} teams per gender. Remove one on its team page first.`,
+                      );
                   }}
                   hitSlop={6}
                   accessibilityRole="button"
                   accessibilityState={{ selected: watching }}
                   style={[styles.followBtn, watching && styles.followOn]}
                 >
-                  <Text style={[styles.followText, watching && styles.followTextOn]}>
+                  <Text
+                    style={[styles.followText, watching && styles.followTextOn]}
+                  >
                     {watching ? "✓ Watching" : "+ Watch"}
                   </Text>
                 </Pressable>
@@ -982,19 +1036,21 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  sSide: { width: 104, alignItems: "flex-start", gap: 6 },
+  sSide: { width: 100, alignItems: "flex-start", gap: 4 },
   sSideRight: { alignItems: "flex-end" },
-  sName: { fontSize: 14, fontWeight: "700", maxWidth: "100%" },
+  sName: { fontSize: 13, fontWeight: "700", maxWidth: "100%" },
   rank: { fontSize: 11, fontWeight: "700", color: "#3779be" },
   sCenter: {
     flex: 1,
     alignItems: "center",
-    paddingTop: 12,
+    paddingTop: 10,
     paddingHorizontal: 4,
   },
-  sTime: { fontSize: 13, fontWeight: "700" },
-  sScore: { fontSize: 16, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  sSub: { fontSize: 10, marginTop: 3, textAlign: "center" },
+  sTime: { fontSize: 14, fontWeight: "700", textAlign: "center" },
+  sScoreRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  sFinal: { fontSize: 14, fontWeight: "700" },
+  sScore: { fontSize: 18, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  sSub: { fontSize: 10, marginTop: 2, textAlign: "center" },
 
   rRow: {
     flexDirection: "row",

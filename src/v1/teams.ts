@@ -90,6 +90,8 @@ export interface V1TeamGame {
 	venue?: string | null;
 	/** "Oxford, OH" from the stored NCAA game; null when unknown */
 	city?: string | null;
+	/** Final decided in overtime */
+	ot?: boolean;
 	tv?: string | null;
 }
 
@@ -1183,6 +1185,7 @@ async function withNcaaGames(team: V1TeamDetail): Promise<V1TeamDetail> {
 			time: knownTime(g.time) ?? ncaaTime ?? g.time,
 			venue: g.venue ?? loc.venue ?? null,
 			city: g.city ?? loc.city ?? null,
+			ot: wentToOvertime(match.game) || undefined,
 			opponent: {
 				...g.opponent,
 				seoName: match.them.seoName || g.opponent.seoName,
@@ -1621,8 +1624,9 @@ export function scheduleFromFinals(
 		return [
 			{
 				date: game.date,
-				time: null,
+				time: ncaaStart(game),
 				...gameLocation(game),
+				ot: wentToOvertime(game) || undefined,
 				opponent: {
 					id: idOf(them.seoName),
 					name: them.shortName || them.name,
@@ -1641,6 +1645,20 @@ export function scheduleFromFinals(
 }
 
 /** Venue name and "City, ST" of a stored NCAA game, when NCAA published them. */
+const ncaaStart = (game: Pick<V1Game, "startTime">) =>
+	game.startTime && game.startTime !== "TBA" ? game.startTime : null;
+
+/**
+ * NCAA leaves the last period on a final ("OT", "2OT") or, when it says
+ * "FINAL", a fifth linescore column (the matchup overtime record does the same).
+ */
+export function wentToOvertime(
+	game: Partial<Pick<V1Game, "status" | "linescore">>,
+): boolean {
+	if (game.status?.state !== "final") return false;
+	return /OT/i.test(game.status.period) || (game.linescore?.length ?? 0) > 4;
+}
+
 export function gameLocation(
 	game: Pick<V1Game, "venue">,
 ): Pick<V1TeamGame, "venue" | "city"> {
@@ -1673,6 +1691,7 @@ export function withSchoolDetails(
 			time: knownTime(p.time) ?? knownTime(g.time) ?? p.time,
 			neutral: p.neutral ?? g.neutral,
 			venue: p.venue ?? g.venue ?? null,
+			city: p.city ?? g.city ?? null,
 			tv: p.tv ?? g.tv ?? null,
 		};
 	});

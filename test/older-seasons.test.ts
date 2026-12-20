@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { StoredTeamFinal } from "../src/store";
-import { olderSeasons, scheduleFromFinals } from "../src/v1/teams";
+import {
+	olderSeasons,
+	scheduleFromFinals,
+	wentToOvertime,
+} from "../src/v1/teams";
 import type { V1Game } from "../src/v1/types";
 
 const side = (seoName: string, score: number | null) =>
@@ -81,7 +85,9 @@ describe("schedule venues", () => {
 	test("gameLocation gives the NCAA venue name and City, ST", async () => {
 		const { gameLocation } = await import("../src/v1/teams");
 		expect(
-			gameLocation(g({ name: "Dorrance Field", city: "Chapel Hill", state: "NC" })),
+			gameLocation(
+				g({ name: "Dorrance Field", city: "Chapel Hill", state: "NC" }),
+			),
 		).toEqual({ venue: "Dorrance Field", city: "Chapel Hill, NC" });
 		expect(gameLocation(g({ name: "", city: "Ithaca", state: "" }))).toEqual({
 			venue: null,
@@ -108,7 +114,12 @@ describe("schedule venues", () => {
 			({
 				date: "2027-02-06",
 				time: "12:00 AM",
-				opponent: { id: "penn-state", name: "Penn State", seoName: null, rank: null },
+				opponent: {
+					id: "penn-state",
+					name: "Penn State",
+					seoName: null,
+					rank: null,
+				},
 				home: false,
 				final: false,
 				score: null,
@@ -116,11 +127,20 @@ describe("schedule venues", () => {
 				playoff: null,
 				...o,
 			}) as import("../src/v1/teams").V1TeamGame;
-		const same = (a: typeof row extends (...a: never) => infer R ? R : never, b: typeof a) =>
-			a.date === b.date;
+		const same = (
+			a: typeof row extends (...a: never) => infer R ? R : never,
+			b: typeof a,
+		) => a.date === b.date;
 		const [out] = withSchoolDetails(
 			[row({})],
-			[row({ time: "1:00 PM", venue: "Panzer Stadium", tv: "B1G+", neutral: false })],
+			[
+				row({
+					time: "1:00 PM",
+					venue: "Panzer Stadium",
+					tv: "B1G+",
+					neutral: false,
+				}),
+			],
 			same,
 		);
 		expect(out).toMatchObject({
@@ -132,8 +152,41 @@ describe("schedule venues", () => {
 		});
 		// a known lax.com time wins; an unmatched row is untouched
 		expect(
-			withSchoolDetails([row({ time: "3:00 PM" })], [row({ time: "1:00 PM" })], same)[0].time,
+			withSchoolDetails(
+				[row({ time: "3:00 PM" })],
+				[row({ time: "1:00 PM" })],
+				same,
+			)[0].time,
 		).toBe("3:00 PM");
 		expect(withSchoolDetails([row({})], [], same)[0]).toEqual(row({}));
+	});
+});
+
+describe("wentToOvertime", () => {
+	const at = (
+		state: "final" | "live",
+		period: string,
+	): Pick<V1Game, "status"> => ({
+		status: { state, period, clock: "", display: "", finalMessage: "" },
+	});
+	test("reads the OT period NCAA leaves on a final", () => {
+		expect(wentToOvertime(at("final", "OT"))).toBe(true);
+		expect(wentToOvertime(at("final", "2OT"))).toBe(true);
+		expect(wentToOvertime(at("final", "4th"))).toBe(false);
+		expect(wentToOvertime(at("live", "OT"))).toBe(false);
+		const col = { period: "", home: 0, away: 0 } as V1Game["linescore"][number];
+		expect(
+			wentToOvertime({
+				...at("final", "FINAL"),
+				linescore: Array(5).fill(col),
+			}),
+		).toBe(true);
+		expect(
+			wentToOvertime({
+				...at("final", "FINAL"),
+				linescore: Array(4).fill(col),
+			}),
+		).toBe(false);
+		expect(wentToOvertime({})).toBe(false);
 	});
 });
