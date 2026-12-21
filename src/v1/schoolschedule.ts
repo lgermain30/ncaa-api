@@ -95,7 +95,8 @@ export function normalizeTime(raw: unknown): string | null {
 	);
 	if (!m) return null;
 	const zone = m[4] ? ` ${m[4].toUpperCase()}` : "";
-	return `${Number(m[1])}:${m[2] ?? "00"} ${m[3].toUpperCase()}M${zone}`;
+	const out = `${Number(m[1])}:${m[2] ?? "00"} ${m[3].toUpperCase()}M${zone}`;
+	return /^12:00\s*AM\b/i.test(out) ? null : out;
 }
 
 const atOf = (v: unknown): SchoolEvent["at"] => {
