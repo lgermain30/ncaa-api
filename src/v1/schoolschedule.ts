@@ -904,12 +904,15 @@ export async function withSchoolSchedule(game: V1Game): Promise<V1Game> {
 	}
 }
 
-/** Board version: only upcoming games need TV, start time and venue filled. */
+/** Board version: upcoming games get TV, start time and venue; finals only the venue. */
 export function withSchoolScheduleBoard(games: V1Game[]): Promise<V1Game[]> {
 	return Promise.all(
-		games.map((g) =>
-			g.status.state === "pre" ? withSchoolSchedule(g) : Promise.resolve(g),
-		),
+		games.map(async (g) => {
+			if (g.status.state === "pre") return withSchoolSchedule(g);
+			if (g.status.state === "final" && !g.venue)
+				return { ...g, venue: (await withSchoolSchedule(g)).venue };
+			return g;
+		}),
 	);
 }
 
