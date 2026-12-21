@@ -1182,7 +1182,7 @@ async function withNcaaGames(team: V1TeamDetail): Promise<V1TeamDetail> {
 				: null;
 		schedule.push({
 			...withNcaaResult(g, match.game, match.them),
-			time: knownTime(g.time) ?? ncaaTime ?? g.time,
+			time: knownTime(g.time) ?? ncaaTime ?? null,
 			venue: g.venue ?? loc.venue ?? null,
 			city: g.city ?? loc.city ?? null,
 			ot: wentToOvertime(match.game) || undefined,
@@ -1343,7 +1343,8 @@ export async function getTeam(
 	const withGames = await withGamesPlayed(withBio);
 	const official = await getSchoolStats(sport, id, team.website, season);
 	const withIds = await withNcaaGames(withSchoolStats(withGames, official));
-	return { ...served, data: withFormerPlayers(withIds, official) };
+	const withVenues = await withHomeVenue(withIds).catch(() => withIds);
+	return { ...served, data: withFormerPlayers(withVenues, official) };
 }
 
 /**
@@ -1687,8 +1688,69 @@ export function gameLocation(
 }
 
 /** lax.com prints midnight for games whose time it doesn't know. */
-const knownTime = (t: string | null | undefined) =>
+export const knownTime = (t: string | null | undefined) =>
 	t && t !== "12:00 AM" ? t : null;
+
+/**
+ * Pick the most common venue from a list of non-neutral home games (requiring
+ * at least 2 occurrences so a one-off neutral site is never chosen) and fill
+ * missing venues on non-neutral home games only.
+ */
+export function fillHomeVenue(
+	schedule: V1TeamGame[],
+	candidates: Pick<V1TeamGame, "venue" | "city">[],
+): V1TeamGame[] {
+	if (!schedule.some((g) => g.home && !g.neutral && !g.venue)) return schedule;
+	const counts = new Map<string, { venue: string; city: string | null; n: number }>();
+	for (const c of candidates) {
+		const v = c.venue?.trim();
+		if (!v) continue;
+		const key = v.toLowerCase();
+		const cur = counts.get(key);
+		if (cur) {
+			cur.n++;
+			if (!cur.city && c.city) cur.city = c.city;
+		} else {
+			counts.set(key, { venue: v, city: c.city ?? null, n: 1 });
+		}
+	}
+	let best: { venue: string; city: string | null; n: number } | null = null;
+	for (const entry of counts.values()) {
+		if (entry.n >= 2 && (!best || entry.n > best.n)) best = entry;
+	}
+	if (!best) return schedule;
+	return schedule.map((g) =>
+		g.home && !g.neutral && !g.venue
+			? { ...g, venue: best.venue, city: g.city ?? best.city ?? null }
+			: g,
+	);
+}
+
+/**
+ * Fill missing venues on non-neutral home games from the team's own home
+ * schedule first, then from the prior season's stored NCAA home finals.
+ */
+async function withHomeVenue(team: V1TeamDetail): Promise<V1TeamDetail> {
+	if (!team.schedule.some((g) => g.home && !g.neutral && !g.venue)) return team;
+	const ownHome = team.schedule.filter((g) => g.home && !g.neutral && g.venue);
+	let schedule = fillHomeVenue(team.schedule, ownHome);
+	if (schedule.some((g) => g.home && !g.neutral && !g.venue) && team.seoName) {
+		const prev = Number(team.season) - 1;
+		if (prev >= 2015) {
+			const finals = await listTeamFinals(
+				team.sport,
+				team.seoName,
+				`${prev}-01-01`,
+				`${prev}-07-01`,
+			);
+			const prevHome = finals
+				.filter((f) => f.game.home.seoName === team.seoName && f.game.venue?.name)
+				.map((f) => gameLocation(f.game));
+			schedule = fillHomeVenue(schedule, prevHome);
+		}
+	}
+	return schedule === team.schedule ? team : { ...team, schedule };
+}
 
 /**
  * A game already on the schedule (lax.com or a stored final) takes the
@@ -1706,7 +1768,7 @@ export function withSchoolDetails(
 		if (!g) return p;
 		return {
 			...p,
-			time: knownTime(p.time) ?? knownTime(g.time) ?? p.time,
+			time: knownTime(p.time) ?? knownTime(g.time) ?? null,
 			neutral: p.neutral ?? g.neutral,
 			venue: p.venue ?? g.venue ?? null,
 			city: p.city ?? g.city ?? null,
@@ -1921,7 +1983,7 @@ function getTeamRaw(
 					const final = String(g.is_final) === "1";
 					return {
 						date: g.date,
-						time: g.time || null,
+						time: knownTime(g.time),
 						opponent: {
 							id: g.opponent_url_name || null,
 							name: titleCase(g.opponent_name || "TBA"),

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { resetStore, upsertDetail, upsertGame } from "../src/store";
 import {
+	fillHomeVenue,
+	knownTime,
 	laxDivision,
 	matchKeys,
 	playerName,
@@ -12,6 +14,7 @@ import {
 	verifySchedule,
 	withGamesPlayed,
 	withNcaaResult,
+	withSchoolDetails,
 } from "../src/v1/teams";
 import type { V1Game } from "../src/v1/types";
 
@@ -317,5 +320,58 @@ describe("withNcaaResult", () => {
 		expect(withNcaaResult(row, pre, pre.away)).toBe(row);
 		const zero = game("final", 0, 0);
 		expect(withNcaaResult(row, zero, zero.away)).toBe(row);
+	});
+});
+
+describe("knownTime and fillHomeVenue", () => {
+	const mk = (overrides: Partial<V1TeamGame>): V1TeamGame => ({
+		date: "2027-02-06",
+		time: null,
+		opponent: { id: "boston", name: "Boston", seoName: "boston-u", rank: null },
+		home: true,
+		final: false,
+		score: null,
+		result: null,
+		playoff: null,
+		venue: null,
+		city: null,
+		...overrides,
+	});
+
+	test("knownTime strips 12:00 AM midnight placeholders", () => {
+		expect(knownTime("12:00 AM")).toBeNull();
+		expect(knownTime("")).toBeNull();
+		expect(knownTime(null)).toBeNull();
+		expect(knownTime("01:00 PM")).toBe("01:00 PM");
+	});
+
+	test("withSchoolDetails does not preserve 12:00 AM when neither side has a time", () => {
+		const played = [mk({ time: "12:00 AM" })];
+		const school = [mk({ time: null, venue: "JMA Wireless Dome" })];
+		const out = withSchoolDetails(played, school, (a, b) => a.date === b.date);
+		expect(out[0].time).toBeNull();
+		expect(out[0].venue).toBe("JMA Wireless Dome");
+	});
+
+	test("fillHomeVenue fills non-neutral home games only when venue has >=2 occurrences", () => {
+		const schedule = [
+			mk({ date: "2027-02-06", home: true, venue: null, city: "Syracuse, NY" }),
+			mk({ date: "2027-02-12", home: true, neutral: true, venue: null }),
+			mk({ date: "2027-02-19", home: false, venue: null }),
+			mk({ date: "2027-02-26", home: true, venue: "Existing Field" }),
+		];
+		const candidates = [
+			{ venue: "JMA Wireless Dome", city: "Syracuse, NY" },
+			{ venue: "JMA Wireless Dome", city: "Syracuse, NY" },
+		];
+		const out = fillHomeVenue(schedule, candidates);
+		expect(out[0].venue).toBe("JMA Wireless Dome");
+		expect(out[1].venue).toBeNull();
+		expect(out[2].venue).toBeNull();
+		expect(out[3].venue).toBe("Existing Field");
+
+		// Single candidate is not enough to guess a home stadium
+		const single = fillHomeVenue(schedule, [{ venue: "One-Off Stadium", city: "Nowhere, NY" }]);
+		expect(single[0].venue).toBeNull();
 	});
 });
