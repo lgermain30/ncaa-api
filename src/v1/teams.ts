@@ -1687,9 +1687,9 @@ export function gameLocation(
 	return { venue: v.name || null, city: city || null };
 }
 
-/** lax.com prints midnight for games whose time it doesn't know. */
+/** lax.com and some school feeds print midnight for games whose time isn't set. */
 export const knownTime = (t: string | null | undefined) =>
-	t && t !== "12:00 AM" ? t : null;
+	t && !/^12:00\s*AM\b/i.test(t.trim()) ? t : null;
 
 /**
  * Pick the most common venue from a list of non-neutral home games (requiring
@@ -1731,9 +1731,16 @@ export function fillHomeVenue(
  * schedule first, then from the prior season's stored NCAA home finals.
  */
 async function withHomeVenue(team: V1TeamDetail): Promise<V1TeamDetail> {
-	if (!team.schedule.some((g) => g.home && !g.neutral && !g.venue)) return team;
-	const ownHome = team.schedule.filter((g) => g.home && !g.neutral && g.venue);
-	let schedule = fillHomeVenue(team.schedule, ownHome);
+	let schedule = team.schedule.some((g) => g.time && !knownTime(g.time))
+		? team.schedule.map((g) =>
+				g.time && !knownTime(g.time) ? { ...g, time: null } : g,
+			)
+		: team.schedule;
+	if (!schedule.some((g) => g.home && !g.neutral && !g.venue)) {
+		return schedule === team.schedule ? team : { ...team, schedule };
+	}
+	const ownHome = schedule.filter((g) => g.home && !g.neutral && g.venue);
+	schedule = fillHomeVenue(schedule, ownHome);
 	if (schedule.some((g) => g.home && !g.neutral && !g.venue) && team.seoName) {
 		const prev = Number(team.season) - 1;
 		if (prev >= 2015) {

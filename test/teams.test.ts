@@ -340,9 +340,11 @@ describe("knownTime and fillHomeVenue", () => {
 
 	test("knownTime strips 12:00 AM midnight placeholders", () => {
 		expect(knownTime("12:00 AM")).toBeNull();
+		expect(knownTime("12:00 AM ET")).toBeNull();
 		expect(knownTime("")).toBeNull();
 		expect(knownTime(null)).toBeNull();
 		expect(knownTime("01:00 PM")).toBe("01:00 PM");
+		expect(knownTime("12:00 PM")).toBe("12:00 PM");
 	});
 
 	test("withSchoolDetails does not preserve 12:00 AM when neither side has a time", () => {
