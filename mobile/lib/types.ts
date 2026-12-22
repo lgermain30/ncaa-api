@@ -187,7 +187,8 @@ export interface V1Plays {
 
 export interface V1Envelope<T> {
   data: T;
-  meta: { updatedAt: string; stale: boolean };
+  /** `saved`: served from the phone's last-known-good copy because the server couldn't be reached. */
+  meta: { updatedAt: string; stale: boolean; saved?: boolean };
 }
 
 export type GameEventType =
