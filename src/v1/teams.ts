@@ -24,7 +24,11 @@ import {
 	refreshRosterBio,
 	type StoredRosterBio,
 } from "./rosterbio";
-import { teamSchoolSchedule, withOpponentVenues } from "./schoolschedule";
+import {
+	storedHomeVenues,
+	teamSchoolSchedule,
+	withOpponentVenues,
+} from "./schoolschedule";
 import {
 	getSchoolStats,
 	refreshSchoolStats,
@@ -1741,19 +1745,31 @@ async function withHomeVenue(team: V1TeamDetail): Promise<V1TeamDetail> {
 	}
 	const ownHome = schedule.filter((g) => g.home && !g.neutral && g.venue);
 	schedule = fillHomeVenue(schedule, ownHome);
-	if (schedule.some((g) => g.home && !g.neutral && !g.venue) && team.seoName) {
+	if (schedule.some((g) => g.home && !g.neutral && !g.venue)) {
 		const prev = Number(team.season) - 1;
 		if (prev >= 2015) {
-			const finals = await listTeamFinals(
-				team.sport,
-				team.seoName,
-				`${prev}-01-01`,
-				`${prev}-07-01`,
-			);
-			const prevHome = finals
-				.filter((f) => f.game.home.seoName === team.seoName && f.game.venue?.name)
-				.map((f) => gameLocation(f.game));
-			schedule = fillHomeVenue(schedule, prevHome);
+			if (team.seoName) {
+				const finals = await listTeamFinals(
+					team.sport,
+					team.seoName,
+					`${prev}-01-01`,
+					`${prev}-07-01`,
+				);
+				const prevHome = finals
+					.filter(
+						(f) => f.game.home.seoName === team.seoName && f.game.venue?.name,
+					)
+					.map((f) => gameLocation(f.game));
+				schedule = fillHomeVenue(schedule, prevHome);
+			}
+			if (schedule.some((g) => g.home && !g.neutral && !g.venue)) {
+				const prevSchool = await storedHomeVenues(
+					team.sport,
+					team.id,
+					String(prev),
+				).catch(() => []);
+				schedule = fillHomeVenue(schedule, prevSchool);
+			}
 		}
 	}
 	return schedule === team.schedule ? team : { ...team, schedule };

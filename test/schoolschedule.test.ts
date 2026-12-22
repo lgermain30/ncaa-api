@@ -9,6 +9,7 @@ import {
 	parseJsonLdSchedule,
 	parseNuxtSchedule,
 	patchFrom,
+	stateHint,
 } from "../src/v1/schoolschedule";
 import type { V1Game, V1Team } from "../src/v1/types";
 
@@ -346,5 +347,14 @@ describe("splitStoredLocation", () => {
 	});
 	test("a stored venue that repeats the city is dropped", () => {
 		expect(splitStoredLocation({ ...base, venue: "Gettysburg, Pa.", city: "Gettysburg, PA" })).toMatchObject({ venue: null, city: "Gettysburg, PA" });
+	});
+});
+
+describe("stateHint", () => {
+	test("extracts state from parenthetical, full state name, or away city", () => {
+		expect(stateHint("St. Mary's (Md.)")).toBe("MD");
+		expect(stateHint("St. Mary's College of Maryland")).toBe("MD");
+		expect(stateHint("St. Mary's", "St. Mary's City, MD")).toBe("MD");
+		expect(stateHint("St. Mary's", null)).toBeNull();
 	});
 });

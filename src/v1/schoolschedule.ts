@@ -975,18 +975,123 @@ export function officialEvents(
 
 const SCHEDULE_WAIT_MS = 12000;
 
+const US_STATE_ABBR: Record<string, string> = {
+	alabama: "AL",
+	alaska: "AK",
+	arizona: "AZ",
+	arkansas: "AR",
+	california: "CA",
+	colorado: "CO",
+	connecticut: "CT",
+	delaware: "DE",
+	florida: "FL",
+	georgia: "GA",
+	hawaii: "HI",
+	idaho: "ID",
+	illinois: "IL",
+	indiana: "IN",
+	iowa: "IA",
+	kansas: "KS",
+	kentucky: "KY",
+	louisiana: "LA",
+	maine: "ME",
+	maryland: "MD",
+	massachusetts: "MA",
+	michigan: "MI",
+	minnesota: "MN",
+	mississippi: "MS",
+	missouri: "MO",
+	montana: "MT",
+	nebraska: "NE",
+	nevada: "NV",
+	"new hampshire": "NH",
+	"new jersey": "NJ",
+	"new mexico": "NM",
+	"new york": "NY",
+	"north carolina": "NC",
+	"north dakota": "ND",
+	ohio: "OH",
+	oklahoma: "OK",
+	oregon: "OR",
+	pennsylvania: "PA",
+	"rhode island": "RI",
+	"south carolina": "SC",
+	"south dakota": "SD",
+	tennessee: "TN",
+	texas: "TX",
+	utah: "UT",
+	vermont: "VT",
+	virginia: "VA",
+	washington: "WA",
+	"west virginia": "WV",
+	wisconsin: "WI",
+	wyoming: "WY",
+	"district of columbia": "DC",
+};
+
+/**
+ * Extract a 2-letter US state hint from the opponent name (e.g. "(Md.)" or
+ * "Maryland") or an away game's city ("St. Mary's City, MD") to disambiguate
+ * schools that share a name (e.g. St. Mary's MD vs. St. Mary's IN).
+ */
+export function stateHint(
+	name: string,
+	awayCity?: string | null,
+): string | null {
+	const paren = name.match(/\(([A-Za-z]{2})\.?\)/);
+	if (paren) return paren[1].toUpperCase();
+	const lower = name.toLowerCase();
+	for (const [full, abbr] of Object.entries(US_STATE_ABBR)) {
+		if (new RegExp(`\\b${full}\\b`).test(lower)) return abbr;
+	}
+	if (awayCity) {
+		const m = awayCity.match(/,\s*([A-Z]{2})\b/);
+		if (m) return m[1];
+	}
+	return null;
+}
+
 /** "Loyola Maryland" -> loyola: drop trailing words until a team matches. */
 async function opponentId(
 	sport: Sport,
 	division: Division,
 	name: string,
+	awayCity?: string | null,
 ): Promise<string | null> {
+	const state = stateHint(name, awayCity);
 	const words = name.split(" ");
 	for (let n = words.length; n > 0; n--) {
-		const id = await lookupTeam(sport, division, words.slice(0, n).join(" "));
+		const prefix = words.slice(0, n).join(" ");
+		if (state) {
+			const withState = await lookupTeam(sport, division, `${prefix} ${state}`);
+			if (withState) return withState;
+		}
+		const id = await lookupTeam(sport, division, prefix);
 		if (id) return id;
 	}
 	return null;
+}
+
+/**
+ * Stored non-neutral home venues from a prior season's school schedule
+ * (DB/cache read only; no upstream fetch).
+ */
+export async function storedHomeVenues(
+	sport: Sport,
+	teamId: string,
+	season: string,
+): Promise<{ venue: string; city: string | null }[]> {
+	const stored = await getBio<StoredSchoolSchedule | null>(
+		scheduleKey(sport, teamId, season),
+	);
+	const events = stored?.data?.events ?? [];
+	const out: { venue: string; city: string | null }[] = [];
+	for (const raw of events) {
+		if (raw.at !== "H") continue;
+		const e = splitStoredLocation(raw);
+		if (e.venue) out.push({ venue: e.venue, city: e.city ?? null });
+	}
+	return out;
 }
 
 /**
@@ -1021,7 +1126,12 @@ export async function teamSchoolSchedule(
 	return Promise.all(
 		events.map(async (e) => {
 			const name = opponentName(e.opponent);
-			const id = await opponentId(sport, division, name);
+			const id = await opponentId(
+				sport,
+				division,
+				name,
+				e.at === "A" ? e.city : null,
+			);
 			const t = id ? teams.find((x) => x.id === id) : undefined;
 			return {
 				date: e.date,
