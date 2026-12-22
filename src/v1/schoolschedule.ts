@@ -1051,22 +1051,47 @@ export function stateHint(
 	return null;
 }
 
+/**
+ * Match a state-suffixed team id directly (e.g. "St. Mary's" + "MD" -> "st-marys-md-w")
+ * before falling back to fuzzy `lookupTeam`, which strips trailing state abbreviations.
+ */
+export function matchByStateSlug(
+	teams: { id: string }[],
+	prefix: string,
+	state: string,
+): string | null {
+	const slug = prefix
+		.toLowerCase()
+		.replace(/['’]/g, "")
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "");
+	if (!slug) return null;
+	const want = `${slug}-${state.toLowerCase()}`;
+	const hit = teams.find(
+		(t) => t.id === want || t.id.replace(/-(w|m|women|womens)$/, "") === want,
+	);
+	return hit?.id ?? null;
+}
+
 /** "Loyola Maryland" -> loyola: drop trailing words until a team matches. */
 async function opponentId(
 	sport: Sport,
 	division: Division,
+	teams: { id: string }[],
 	name: string,
+	rawOpponent: string,
 	awayCity?: string | null,
 ): Promise<string | null> {
-	const state = stateHint(name, awayCity);
+	const state = stateHint(rawOpponent, awayCity);
 	const words = name.split(" ");
-	for (let n = words.length; n > 0; n--) {
-		const prefix = words.slice(0, n).join(" ");
-		if (state) {
-			const withState = await lookupTeam(sport, division, `${prefix} ${state}`);
-			if (withState) return withState;
+	if (state) {
+		for (let n = words.length; n > 0; n--) {
+			const hit = matchByStateSlug(teams, words.slice(0, n).join(" "), state);
+			if (hit) return hit;
 		}
-		const id = await lookupTeam(sport, division, prefix);
+	}
+	for (let n = words.length; n > 0; n--) {
+		const id = await lookupTeam(sport, division, words.slice(0, n).join(" "));
 		if (id) return id;
 	}
 	return null;
@@ -1129,7 +1154,9 @@ export async function teamSchoolSchedule(
 			const id = await opponentId(
 				sport,
 				division,
+				teams,
 				name,
+				e.opponent,
 				e.at === "A" ? e.city : null,
 			);
 			const t = id ? teams.find((x) => x.id === id) : undefined;
