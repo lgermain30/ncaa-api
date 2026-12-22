@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	matchByStateSlug,
 	matchEvent,
 	normalizeTime,
 	officialEvents,
@@ -356,5 +357,11 @@ describe("stateHint", () => {
 		expect(stateHint("St. Mary's College of Maryland")).toBe("MD");
 		expect(stateHint("St. Mary's", "St. Mary's City, MD")).toBe("MD");
 		expect(stateHint("St. Mary's", null)).toBeNull();
+	});
+	test("matchByStateSlug picks st-marys-md-w over st-marys-in-w", () => {
+		const teams = [{ id: "st-marys-in-w" }, { id: "st-marys-md-w" }];
+		expect(matchByStateSlug(teams, "St. Mary's", "MD")).toBe("st-marys-md-w");
+		expect(matchByStateSlug(teams, "St. Mary's", "IN")).toBe("st-marys-in-w");
+		expect(matchByStateSlug(teams, "Hartwick", "NY")).toBeNull();
 	});
 });
