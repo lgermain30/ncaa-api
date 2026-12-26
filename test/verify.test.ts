@@ -308,6 +308,16 @@ describe("seasonLineIssues", () => {
 			},
 		]);
 		expect(check).toMatchObject({ compared: 0, gamesGap: 1, issues: [] });
+		team.roster[0].stats.goals = 10;
+		team.roster[0].stats.shots = 10;
+		const over = seasonLineIssues(team, [
+			{ game: game(), box: box([player("duke", "Max Smith", 6)]) },
+			{
+				game: { ...game(), id: "2" },
+				box: box([player("duke", "Max Smith", 6)]),
+			},
+		]);
+		expect(over.issues.map((i) => i.field)).toEqual(["goals", "shots"]);
 		team.roster[0].gamesPlayed = 2;
 		expect(
 			seasonLineIssues(team, [

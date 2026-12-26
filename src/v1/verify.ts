@@ -447,16 +447,15 @@ export function seasonLineIssues(
 		const n = p.number === null ? null : Number(p.number);
 		const row = list.length === 1 ? list[0] : list.find((r) => r.number === n);
 		if (!row) continue;
-		// The source counts games NCAA has no box score for: not comparable.
-		if (p.gamesPlayed !== null && p.gamesPlayed > row.games.size) {
-			gamesGap++;
-			continue;
-		}
-		compared++;
+		// The source counts games NCAA has no box score for: only a box-score
+		// subtotal already above the shown total is still a sure mismatch.
+		const gap = p.gamesPlayed !== null && p.gamesPlayed > row.games.size;
+		if (gap) gamesGap++;
+		else compared++;
 		for (const fld of fields) {
 			const expected = row.totals[fld] ?? 0;
 			const found = p.stats[fld] ?? 0;
-			if (expected === found) continue;
+			if (expected === found || (gap && expected < found)) continue;
 			issues.push(
 				issue({
 					kind: "season-line-mismatch",
