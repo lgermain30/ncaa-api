@@ -1241,19 +1241,9 @@ async function withOtherDivisionFinals(
 		(f) => f.game.division !== team.division && !have.has(f.game.id),
 	);
 	if (!others.length) return schedule;
-	const ids = new Map<string, string>();
-	for (const division of new Set(others.map((f) => f.game.division))) {
-		const teams = await getTeams(team.sport, division as Division)
-			.then((r) => r.data)
-			.catch(() => []);
-		for (const t of teams) if (t.seoName) ids.set(t.seoName, t.id);
-	}
-	return mergeOtherDivisionFinals(
-		schedule,
-		seoName,
-		others,
-		(s) => ids.get(s) ?? null,
-	);
+	// No opponent id: the app opens team links in the viewing team's
+	// division, where these opponents aren't listed.
+	return mergeOtherDivisionFinals(schedule, seoName, others, () => null);
 }
 
 export function mergeOtherDivisionFinals(
