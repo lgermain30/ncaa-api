@@ -388,7 +388,12 @@ export function seasonLineIssues(
 
 	const sums = new Map<
 		string,
-		{ name: string; number: number | null; totals: Record<string, number> }[]
+		{
+			name: string;
+			number: number | null;
+			games: Set<string>;
+			totals: Record<string, number>;
+		}[]
 	>();
 	for (const f of boxes) {
 		const side = sideOf(f);
@@ -400,14 +405,18 @@ export function seasonLineIssues(
 					: nameKey(p.name)) ?? null;
 			if (!k) continue;
 			const list = sums.get(k) ?? [];
-			let row = list.find(
-				(r) => r.number === null || p.number === null || r.number === p.number,
-			);
+			// Same name, different jersey: one player unless both played in one game.
+			let row =
+				list.find(
+					(r) =>
+						r.number === null || p.number === null || r.number === p.number,
+				) ?? list.find((r) => !r.games.has(f.game.id));
 			if (!row) {
-				row = { name: p.name, number: p.number, totals: {} };
+				row = { name: p.name, number: p.number, games: new Set(), totals: {} };
 				list.push(row);
 			}
 			row.number ??= p.number;
+			row.games.add(f.game.id);
 			for (const fld of fields)
 				row.totals[fld] = (row.totals[fld] ?? 0) + (p[fld] ?? 0);
 			sums.set(k, list);

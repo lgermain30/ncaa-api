@@ -273,6 +273,30 @@ describe("seasonLineIssues", () => {
 		});
 	});
 
+	it("adds up a player whose jersey number or apostrophe varies by game", () => {
+		const check = seasonLineIssues(
+			teamDetail({ "Max Smith": 12, "Joe O'Brien": 8 }),
+			[
+				{
+					game: game(),
+					box: box([
+						player("duke", "Max Smith", 6, { number: 43 }),
+						player("duke", "Joe O'#393aBrien", 4),
+					]),
+				},
+				{
+					game: { ...game(), id: "2" },
+					box: box([
+						player("duke", "Max Smith", 6, { number: 32 }),
+						player("duke", "Joe O'Brien", 4),
+					]),
+				},
+			],
+		);
+		expect(check.compared).toBe(2);
+		expect(check.issues).toEqual([]);
+	});
+
 	it("skips a team whose finals aren't all covered by box scores", () => {
 		const check = seasonLineIssues(teamDetail({ "Max Smith": 99 }, 3), finals);
 		expect(check.skipped).toContain("2 NCAA box scores for 3 finals");

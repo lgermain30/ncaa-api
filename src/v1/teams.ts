@@ -1041,6 +1041,7 @@ function sameNamePlayer<T extends { number: string | null; name: string }>(
 export function nameKey(name: string): string | null {
 	const parts = name
 		.toLowerCase()
+		.replace(/#39(?:3a|;)?/g, "")
 		.normalize("NFD")
 		.replace(/[\u0300-\u036f]/g, "")
 		.replace(/[^a-z ]/g, "")

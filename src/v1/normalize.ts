@@ -37,6 +37,11 @@ function str(v: unknown): string {
 	return v === null || v === undefined ? "" : String(v);
 }
 
+/** NCAA sometimes sends an apostrophe as "'#393a" (O'#393aKEEFFE). */
+function personName(v: unknown): string {
+	return str(v).replace(/'?#39(?:3a|;)?/gi, "'");
+}
+
 export function normalizeState(raw: unknown): GameState {
 	const s = str(raw).toLowerCase();
 	switch (s) {
@@ -641,7 +646,7 @@ export function normalizeBoxscore(
 		const teamId = str(tb.teamId);
 		const set = new Set<string>();
 		for (const p of tb.playerStats ?? []) {
-			set.add(nameKey(`${str(p.firstName)} ${str(p.lastName)}`));
+			set.add(nameKey(`${personName(p.firstName)} ${personName(p.lastName)}`));
 			rawPlayers.push({ teamId, p });
 		}
 		rosters.set(teamId, set);
@@ -650,7 +655,7 @@ export function normalizeBoxscore(
 	const splits = splitsFromPlays(pbp, rosters);
 
 	const players: V1PlayerLine[] = rawPlayers.map(({ teamId, p }) => {
-		const key = nameKey(`${str(p.firstName)} ${str(p.lastName)}`);
+		const key = nameKey(`${personName(p.firstName)} ${personName(p.lastName)}`);
 		const goalieRaw = p.goalie ?? null;
 		const inNet = splits.goaliesByTeam.get(teamId) === key;
 		const savesRaw = toInt(goalieRaw?.saves);
@@ -678,9 +683,9 @@ export function normalizeBoxscore(
 		const assists = int0(p.assists);
 		return {
 			teamId,
-			name: `${str(p.firstName)} ${str(p.lastName)}`.trim(),
-			firstName: str(p.firstName),
-			lastName: str(p.lastName),
+			name: `${personName(p.firstName)} ${personName(p.lastName)}`.trim(),
+			firstName: personName(p.firstName),
+			lastName: personName(p.lastName),
 			number: toInt(p.number),
 			position: str(p.position),
 			starter: Boolean(p.starter),
