@@ -348,3 +348,36 @@ describe("hasCorrectionIssue", () => {
 		expect(await hasCorrectionIssue("9")).toBe(false);
 	});
 });
+
+describe("GET /v1/admin/verify", () => {
+	beforeEach(() => resetStore());
+
+	it("?summary=1 returns the run without its issues; the default keeps them", async () => {
+		process.env.NEWS_PUSH_KEY = "test-news-key";
+		const { upsertGame, upsertDetail } = await import("../src/store");
+		const { v1 } = await import("../src/v1/routes");
+		await upsertGame(game());
+		await upsertDetail("1", "boxscore", box([player("duke", "Max Smith", 6)]));
+		const run = await runVerification({
+			season: "2026",
+			teams: "none",
+			recheckDays: 0,
+			now: NOW,
+		});
+		const get = async (q: string) =>
+			(await (
+				await v1.handle(
+					new Request(`http://localhost/v1/admin/verify${q}`, {
+						headers: { "x-news-key": "test-news-key" },
+					}),
+				)
+			).json()) as { run: Record<string, unknown> };
+		const head = (await get("?summary=1")).run;
+		expect(head.id).toBe(run.id);
+		expect(head.summary).toEqual(run.summary);
+		expect("issues" in head).toBe(false);
+		expect(((await get("")).run.issues as unknown[]).length).toBe(
+			run.issues.length,
+		);
+	});
+});
