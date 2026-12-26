@@ -497,13 +497,25 @@ export async function runVerification(
 		);
 
 	for (const sport of LACROSSE_SPORTS) {
-		for (const division of LACROSSE_DIVISIONS) {
-			const finals = await listFinalsWithBoxscores(
-				sport,
+		const byDivision = new Map<string, StoredFinalBox[]>();
+		for (const division of LACROSSE_DIVISIONS)
+			byDivision.set(
 				division,
-				`${season}-01-01`,
-				`${season}-12-31`,
+				await listFinalsWithBoxscores(
+					sport,
+					division,
+					`${season}-01-01`,
+					`${season}-12-31`,
+				),
 			);
+		// a team's season line includes its games against other divisions
+		const sportFinals = [
+			...new Map(
+				[...byDivision.values()].flat().map((f) => [f.game.id, f]),
+			).values(),
+		];
+		for (const division of LACROSSE_DIVISIONS) {
+			const finals = byDivision.get(division) ?? [];
 			summary.finals += finals.length;
 			for (const { game, box } of finals) {
 				if (box && !boxscoreIsBlank(box)) summary.boxscores++;
@@ -550,7 +562,7 @@ export async function runVerification(
 						await getTeam(sport as Sport, division as Division, t.id, season)
 					).data;
 					if (!team) return;
-					const check = seasonLineIssues(team, finals);
+					const check = seasonLineIssues(team, sportFinals);
 					if (check.skipped) summary.teamsSkipped++;
 					else summary.teamsChecked++;
 					summary.playersCompared += check.compared;
