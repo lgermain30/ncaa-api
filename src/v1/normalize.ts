@@ -460,7 +460,7 @@ export interface RawPlayByPlay {
 
 /** "Perea, Noah" / "NOAH PEREA" / "Noah Perea" -> "noah perea" */
 export function nameKey(name: string): string {
-	const cleaned = name
+	const cleaned = personName(name)
 		.replace(/\./g, "")
 		.replace(/\s+/g, " ")
 		.trim()
