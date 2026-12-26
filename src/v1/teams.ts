@@ -277,6 +277,14 @@ export function offseasonNextSeason(now = new Date()): string | null {
 	return now.getMonth() >= 6 ? String(now.getFullYear() + 1) : null;
 }
 
+/**
+ * lax.com keeps last season's final poll on the team directory all offseason;
+ * the next season's polls start in the new year, so no rank is shown until then.
+ */
+export function directoryRank(v: unknown, now = new Date()): number | null {
+	return offseasonNextSeason(now) ? null : rankOf(v);
+}
+
 const num = (v: unknown): number => {
 	const n = Number(v);
 	return Number.isFinite(n) ? n : 0;
@@ -776,7 +784,12 @@ export function getTeams(
 	division: Division,
 ): Promise<Served<V1TeamSummary[]>> {
 	const div = laxDivision(sport, division);
-	return cached(`teams:${div}`, async () => {
+	// Keyed on the offseason flag so a stored directory never carries a
+	// rank across July 1 or hides one past January 1.
+	const offseason = offseasonNextSeason() !== null;
+	const keyFor = (off: boolean) =>
+		`teams:${div}:${off ? "offseason" : "season"}`;
+	return cached(keyFor(offseason), async () => {
 		const raw = await laxJson<LaxTeam[]>({ action: "getTeams", division: div });
 		const teams = dedupeTeams(
 			raw
@@ -792,7 +805,7 @@ export function getTeams(
 					conference: displayConference(
 						conferenceFix(t.url_name) ?? t.conference?.[0]?.label,
 					),
-					rank: rankOf(t.rank),
+					rank: directoryRank(t.rank),
 					wins: num(t.wins),
 					losses: num(t.losses),
 				})),
@@ -806,9 +819,10 @@ export function getTeams(
 		for (const t of teams)
 			t.seoName = SEO_FALLBACK[stripGender(t.id)] ?? seo.get(t.id) ?? null;
 		// A logo once matched never disappears because one lookup came back short.
-		const last = (await cache.getStale(`teams:${div}`))?.value as
-			| V1TeamSummary[]
-			| undefined;
+		const last = (
+			(await cache.getStale(keyFor(offseason))) ??
+			(await cache.getStale(keyFor(!offseason)))
+		)?.value as V1TeamSummary[] | undefined;
 		const before = new Map(last?.map((t) => [t.id, t.seoName]) ?? []);
 		for (const t of teams) t.seoName ??= before.get(t.id) ?? null;
 		return teams;
@@ -1705,7 +1719,10 @@ export function fillHomeVenue(
 	candidates: Pick<V1TeamGame, "venue" | "city">[],
 ): V1TeamGame[] {
 	if (!schedule.some((g) => g.home && !g.neutral && !g.venue)) return schedule;
-	const counts = new Map<string, { venue: string; city: string | null; n: number }>();
+	const counts = new Map<
+		string,
+		{ venue: string; city: string | null; n: number }
+	>();
 	for (const c of candidates) {
 		const v = c.venue?.trim();
 		if (!v) continue;
