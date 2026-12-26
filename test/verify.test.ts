@@ -353,7 +353,13 @@ describe("GET /v1/admin/verify", () => {
 	beforeEach(() => resetStore());
 
 	it("?summary=1 returns the run without its issues; the default keeps them", async () => {
+		// Other test files may leave NCAA_HEADER_KEY set in this process.
+		const saved = {
+			NEWS_PUSH_KEY: process.env.NEWS_PUSH_KEY,
+			NCAA_HEADER_KEY: process.env.NCAA_HEADER_KEY,
+		};
 		process.env.NEWS_PUSH_KEY = "test-news-key";
+		delete process.env.NCAA_HEADER_KEY;
 		const { upsertGame, upsertDetail } = await import("../src/store");
 		const { v1 } = await import("../src/v1/routes");
 		await upsertGame(game());
@@ -379,5 +385,9 @@ describe("GET /v1/admin/verify", () => {
 		expect(((await get("")).run.issues as unknown[]).length).toBe(
 			run.issues.length,
 		);
+		for (const [k, val] of Object.entries(saved)) {
+			if (val === undefined) delete process.env[k];
+			else process.env[k] = val;
+		}
 	});
 });
