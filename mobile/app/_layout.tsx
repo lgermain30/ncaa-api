@@ -1,11 +1,14 @@
 import { useFonts } from 'expo-font';
-import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, enableLegacyHeaderAppearance, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { installAppHeaders } from '@/lib/device';
 import { installSavedStorage } from '@/lib/savedStore';
+
+// Keep the opaque iOS headers from before SDK 58 so screen content starts below them.
+enableLegacyHeaderAppearance();
 
 export {
   // Catch any errors thrown by the Layout component.
