@@ -784,7 +784,10 @@ export function getTeams(
 	division: Division,
 ): Promise<Served<V1TeamSummary[]>> {
 	const div = laxDivision(sport, division);
-	return cached(`teams:${div}`, async () => {
+	// Keyed on the offseason flag so a stored directory never carries a
+	// rank across July 1 or hides one past January 1.
+	const period = offseasonNextSeason() ? "offseason" : "season";
+	return cached(`teams:${div}:${period}`, async () => {
 		const raw = await laxJson<LaxTeam[]>({ action: "getTeams", division: div });
 		const teams = dedupeTeams(
 			raw
