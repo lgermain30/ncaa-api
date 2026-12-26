@@ -99,6 +99,8 @@ export interface VerifySummary {
 	teamsChecked: number;
 	teamsSkipped: number;
 	playersCompared: number;
+	/** Players skipped because their stats source counts more games than NCAA has box scores for. */
+	playersGamesGap: number;
 	issues: number;
 	open: number;
 	newIssues: number;
@@ -345,6 +347,7 @@ type SeasonFields =
 export interface SeasonCheck {
 	issues: VerifyIssue[];
 	compared: number;
+	gamesGap: number;
 	skipped: string | null;
 }
 
@@ -366,6 +369,7 @@ export function seasonLineIssues(
 	const empty = (skipped: string): SeasonCheck => ({
 		issues: [],
 		compared: 0,
+		gamesGap: 0,
 		skipped,
 	});
 	const seo = team.seoName;
@@ -435,6 +439,7 @@ export function seasonLineIssues(
 	const source = team.statsSource ?? "lax";
 	const issues: VerifyIssue[] = [];
 	let compared = 0;
+	let gamesGap = 0;
 	for (const p of team.roster) {
 		const k = nameKey(p.name);
 		const list = k ? sums.get(k) : undefined;
@@ -442,6 +447,11 @@ export function seasonLineIssues(
 		const n = p.number === null ? null : Number(p.number);
 		const row = list.length === 1 ? list[0] : list.find((r) => r.number === n);
 		if (!row) continue;
+		// The source counts games NCAA has no box score for: not comparable.
+		if (p.gamesPlayed !== null && p.gamesPlayed > row.games.size) {
+			gamesGap++;
+			continue;
+		}
 		compared++;
 		for (const fld of fields) {
 			const expected = row.totals[fld] ?? 0;
@@ -466,7 +476,7 @@ export function seasonLineIssues(
 			);
 		}
 	}
-	return { issues, compared, skipped: null };
+	return { issues, compared, gamesGap, skipped: null };
 }
 
 async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
@@ -501,6 +511,7 @@ export async function runVerification(
 		teamsChecked: 0,
 		teamsSkipped: 0,
 		playersCompared: 0,
+		playersGamesGap: 0,
 		issues: 0,
 		open: 0,
 		newIssues: 0,
@@ -585,6 +596,7 @@ export async function runVerification(
 					if (check.skipped) summary.teamsSkipped++;
 					else summary.teamsChecked++;
 					summary.playersCompared += check.compared;
+					summary.playersGamesGap += check.gamesGap;
 					issues.push(...check.issues);
 				} catch (err) {
 					note(`team ${t.id}`, err);

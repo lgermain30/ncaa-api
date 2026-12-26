@@ -297,6 +297,29 @@ describe("seasonLineIssues", () => {
 		expect(check.issues).toEqual([]);
 	});
 
+	it("skips a player whose source counts games NCAA has no box score for", () => {
+		const team = teamDetail({ "Max Smith": 15 });
+		team.roster[0].gamesPlayed = 3;
+		const check = seasonLineIssues(team, [
+			{ game: game(), box: box([player("duke", "Max Smith", 6)]) },
+			{
+				game: { ...game(), id: "2" },
+				box: box([player("duke", "Max Smith", 6)]),
+			},
+		]);
+		expect(check).toMatchObject({ compared: 0, gamesGap: 1, issues: [] });
+		team.roster[0].gamesPlayed = 2;
+		expect(
+			seasonLineIssues(team, [
+				{ game: game(), box: box([player("duke", "Max Smith", 6)]) },
+				{
+					game: { ...game(), id: "2" },
+					box: box([player("duke", "Max Smith", 6)]),
+				},
+			]),
+		).toMatchObject({ compared: 1, gamesGap: 0 });
+	});
+
 	it("keeps teammates who share a first initial and surname apart", () => {
 		const check = seasonLineIssues(
 			teamDetail({ "Joe Smith": 6, "Jack Smith": 4 }),
