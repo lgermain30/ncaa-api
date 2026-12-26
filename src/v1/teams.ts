@@ -1211,7 +1211,77 @@ async function withNcaaGames(team: V1TeamDetail): Promise<V1TeamDetail> {
 			gameId: match.game.id,
 		});
 	}
-	return { ...team, seoName, schedule };
+	return {
+		...team,
+		seoName,
+		schedule: seoName
+			? await withOtherDivisionFinals(team, seoName, schedule)
+			: schedule,
+	};
+}
+
+/**
+ * lax.com leaves out games against teams in another division (e.g. Colorado
+ * College (D3) at Adams State (D2)). Fill them in from the stored NCAA
+ * finals, onto lax.com's row when it has one.
+ */
+async function withOtherDivisionFinals(
+	team: V1TeamDetail,
+	seoName: string,
+	schedule: V1TeamGame[],
+): Promise<V1TeamGame[]> {
+	const finals = await listTeamFinals(
+		team.sport,
+		seoName,
+		`${team.season}-01-01`,
+		`${team.season}-12-31`,
+	).catch(() => []);
+	const have = new Set(schedule.map((g) => g.gameId).filter(Boolean));
+	const others = finals.filter(
+		(f) => f.game.division !== team.division && !have.has(f.game.id),
+	);
+	if (!others.length) return schedule;
+	// No opponent id: the app opens team links in the viewing team's
+	// division, where these opponents aren't listed.
+	return mergeOtherDivisionFinals(schedule, seoName, others, () => null);
+}
+
+export function mergeOtherDivisionFinals(
+	schedule: V1TeamGame[],
+	seoName: string,
+	finals: StoredTeamFinal[],
+	idOf: (seoName: string) => string | null,
+): V1TeamGame[] {
+	const out = [...schedule];
+	let added = false;
+	for (const f of finals) {
+		const [row] = scheduleFromFinals(seoName, [f], idOf);
+		if (!row) continue;
+		const them = f.game.home.seoName === seoName ? f.game.away : f.game.home;
+		const near = new Set([row.date, ...adjacentDates(row.date)]);
+		const i = out.findIndex(
+			(g) =>
+				!g.gameId &&
+				near.has(g.date) &&
+				sideIs(them, g.opponent.seoName, g.opponent.name),
+		);
+		if (i >= 0) {
+			const g = out[i];
+			out[i] = {
+				...withNcaaResult(g, f.game, them),
+				opponent: {
+					...g.opponent,
+					seoName: them.seoName || g.opponent.seoName,
+				},
+				gameId: f.game.id,
+			};
+		} else {
+			out.push(row);
+			added = true;
+		}
+	}
+	if (added) out.sort((a, b) => a.date.localeCompare(b.date));
+	return out;
 }
 
 /**

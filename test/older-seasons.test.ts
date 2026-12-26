@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { StoredTeamFinal } from "../src/store";
 import {
+	mergeOtherDivisionFinals,
 	olderSeasons,
 	scheduleFromFinals,
 	wentToOvertime,
@@ -21,7 +22,14 @@ const final = (
 	home: V1Game["home"],
 	away: V1Game["home"],
 ): StoredTeamFinal => ({
-	game: { id, date, home, away, bracket: null } as unknown as V1Game,
+	game: {
+		id,
+		date,
+		home,
+		away,
+		bracket: null,
+		status: { state: "final" },
+	} as unknown as V1Game,
 	teamStats: null,
 });
 
@@ -188,5 +196,53 @@ describe("wentToOvertime", () => {
 			}),
 		).toBe(false);
 		expect(wentToOvertime({})).toBe(false);
+	});
+});
+
+describe("mergeOtherDivisionFinals", () => {
+	const row = (date: string, name: string, extra = {}) => ({
+		date,
+		time: null,
+		opponent: { id: null, name, seoName: null, rank: null },
+		home: true,
+		final: false,
+		score: null,
+		result: null,
+		playoff: null,
+		...extra,
+	});
+	test("adds a cross-division final lax.com left out, in date order", () => {
+		const out = mergeOtherDivisionFinals(
+			[
+				row("2026-02-14", "Pomona", { gameId: "a" }),
+				row("2026-03-01", "Ithaca"),
+			],
+			"colorado-col",
+			[final("x", "2026-02-21", side("adams-st", 14), side("colorado-col", 9))],
+			(seo) => (seo === "adams-st" ? "adams-m" : null),
+		);
+		expect(out.map((g) => [g.date, g.gameId ?? null, g.result])).toEqual([
+			["2026-02-14", "a", null],
+			["2026-02-21", "x", "L"],
+			["2026-03-01", null, null],
+		]);
+		expect(out[1].opponent.id).toBe("adams-m");
+	});
+	test("fills lax.com's unmatched row instead of adding a second one", () => {
+		const out = mergeOtherDivisionFinals(
+			[row("2026-02-22", "ADAMS-ST")],
+			"colorado-col",
+			[final("x", "2026-02-21", side("colorado-col", 11), side("adams-st", 8))],
+			() => null,
+		);
+		expect(out).toHaveLength(1);
+		expect(out[0]).toMatchObject({
+			date: "2026-02-22",
+			gameId: "x",
+			final: true,
+			score: { us: 11, them: 8 },
+			result: "W",
+			opponent: { seoName: "adams-st" },
+		});
 	});
 });
