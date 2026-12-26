@@ -353,6 +353,12 @@ export interface SeasonCheck {
  * NCAA box scores. Only runs when we hold a box score for every final on the
  * team's schedule; otherwise the sums would be short and every line would flag.
  */
+const fullName = (n: string) =>
+	n
+		.toLowerCase()
+		.replace(/#39(?:3a|;)?/g, "")
+		.replace(/[^a-z]/g, "");
+
 export function seasonLineIssues(
 	team: V1TeamDetail,
 	finals: StoredFinalBox[],
@@ -410,7 +416,11 @@ export function seasonLineIssues(
 				list.find(
 					(r) =>
 						r.number === null || p.number === null || r.number === p.number,
-				) ?? list.find((r) => !r.games.has(f.game.id));
+				) ??
+				list.find(
+					(r) =>
+						!r.games.has(f.game.id) && fullName(r.name) === fullName(p.name),
+				);
 			if (!row) {
 				row = { name: p.name, number: p.number, games: new Set(), totals: {} };
 				list.push(row);
