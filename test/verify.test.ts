@@ -379,7 +379,7 @@ describe("hasCorrectionIssue", () => {
 describe("GET /v1/admin/verify", () => {
 	beforeEach(() => resetStore());
 
-	it("?summary=1 returns the run without its issues; the default keeps them", async () => {
+	it("?summary=1 returns the run without its issues; the default keeps them; ?history=1 lists runs", async () => {
 		// Other test files may leave NCAA_HEADER_KEY set in this process.
 		const saved = {
 			NEWS_PUSH_KEY: process.env.NEWS_PUSH_KEY,
@@ -388,7 +388,8 @@ describe("GET /v1/admin/verify", () => {
 		process.env.NEWS_PUSH_KEY = "test-news-key";
 		delete process.env.NCAA_HEADER_KEY;
 		const { upsertGame, upsertDetail } = await import("../src/store");
-		const { v1 } = await import("../src/v1/routes");
+		// The full app, not v1 alone: the root app's hooks change how query is parsed.
+		const { app } = await import("../src/index");
 		await upsertGame(game());
 		await upsertDetail("1", "boxscore", box([player("duke", "Max Smith", 6)]));
 		const run = await runVerification({
@@ -399,7 +400,7 @@ describe("GET /v1/admin/verify", () => {
 		});
 		const get = async (q: string) =>
 			(await (
-				await v1.handle(
+				await app.handle(
 					new Request(`http://localhost/v1/admin/verify${q}`, {
 						headers: { "x-news-key": "test-news-key" },
 					}),
@@ -412,6 +413,10 @@ describe("GET /v1/admin/verify", () => {
 		expect(((await get("")).run.issues as unknown[]).length).toBe(
 			run.issues.length,
 		);
+		expect(
+			((await get("?history=1")) as unknown as { history: unknown[] }).history
+				.length,
+		).toBeGreaterThan(0);
 		for (const [k, val] of Object.entries(saved)) {
 			if (val === undefined) delete process.env[k];
 			else process.env[k] = val;
