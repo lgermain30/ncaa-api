@@ -277,6 +277,14 @@ export function offseasonNextSeason(now = new Date()): string | null {
 	return now.getMonth() >= 6 ? String(now.getFullYear() + 1) : null;
 }
 
+/**
+ * lax.com keeps last season's final poll on the team directory all offseason;
+ * the next season's polls start in the new year, so no rank is shown until then.
+ */
+export function directoryRank(v: unknown, now = new Date()): number | null {
+	return offseasonNextSeason(now) ? null : rankOf(v);
+}
+
 const num = (v: unknown): number => {
 	const n = Number(v);
 	return Number.isFinite(n) ? n : 0;
@@ -792,7 +800,7 @@ export function getTeams(
 					conference: displayConference(
 						conferenceFix(t.url_name) ?? t.conference?.[0]?.label,
 					),
-					rank: rankOf(t.rank),
+					rank: directoryRank(t.rank),
 					wins: num(t.wins),
 					losses: num(t.losses),
 				})),

@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { emptyNextSeason, offseasonNextSeason } from "../src/v1/teams";
+import {
+	directoryRank,
+	emptyNextSeason,
+	offseasonNextSeason,
+} from "../src/v1/teams";
 
 test("next-season tab appears for every team once the season is over", () => {
 	expect(offseasonNextSeason(new Date("2026-11-27T12:00:00Z"))).toBe("2027");
@@ -45,4 +49,11 @@ test("emptyNextSeason keeps identity but no results, roster or rank", () => {
 	expect(t.roster).toEqual([]);
 	expect(t.rosterSeason).toBeNull();
 	expect(t.provenance).toBeNull();
+});
+
+test("team directory drops last season's final rank during the offseason", () => {
+	expect(directoryRank(6, new Date("2026-12-26T12:00:00Z"))).toBeNull();
+	expect(directoryRank("6", new Date("2026-07-01T12:00:00Z"))).toBeNull();
+	expect(directoryRank("6", new Date("2027-02-14T12:00:00Z"))).toBe(6);
+	expect(directoryRank("0", new Date("2027-02-14T12:00:00Z"))).toBeNull();
 });
