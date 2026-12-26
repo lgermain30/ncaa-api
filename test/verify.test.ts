@@ -10,6 +10,7 @@ import {
 	reviewIssue,
 	runVerification,
 	seasonLineIssues,
+	teamCreditedGoals,
 } from "../src/v1/verify";
 
 const NOW = Date.parse("2026-04-12T12:00:00Z");
@@ -142,6 +143,28 @@ describe("gameIssues", () => {
 			"box-score-mismatch:duke:10/14",
 			"player-goals-mismatch:duke:10/6",
 		]);
+	});
+
+	it("counts goals the play-by-play credits to TEAM toward player goals", () => {
+		const b = box(
+			[
+				player("duke", "Max Smith", 6),
+				player("duke", "Joe Brown", 3),
+				player("unc", "Sam Lee", 8),
+			],
+			{ duke: 10, unc: 8 },
+		);
+		const plays = [
+			{ type: "goal", teamId: "duke", scorer: "TEAM" },
+			{ type: "goal", teamId: "duke", scorer: "Max Smith" },
+			{ type: "shot", teamId: "unc", scorer: "TEAM" },
+		] as unknown as Parameters<typeof teamCreditedGoals>[0];
+		const credited = teamCreditedGoals(plays);
+		expect([...credited]).toEqual([["duke", 1]]);
+		expect(gameIssues(game(), b, "2026", NOW).map((i) => i.kind)).toEqual([
+			"player-goals-mismatch",
+		]);
+		expect(gameIssues(game(), b, "2026", NOW, credited)).toEqual([]);
 	});
 
 	it("flags a missing box score only after the grace period", () => {
