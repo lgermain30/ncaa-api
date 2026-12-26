@@ -157,10 +157,14 @@ describe("gameIssues", () => {
 		const plays = [
 			{ type: "goal", teamId: "duke", scorer: "TEAM" },
 			{ type: "goal", teamId: "duke", scorer: "Max Smith" },
+			{ type: "goal", teamId: "unc", scorer: "WESLEYAN TEAM" },
 			{ type: "shot", teamId: "unc", scorer: "TEAM" },
 		] as unknown as Parameters<typeof teamCreditedGoals>[0];
 		const credited = teamCreditedGoals(plays);
-		expect([...credited]).toEqual([["duke", 1]]);
+		expect([...credited]).toEqual([
+			["duke", 1],
+			["unc", 1],
+		]);
 		expect(gameIssues(game(), b, "2026", NOW).map((i) => i.kind)).toEqual([
 			"player-goals-mismatch",
 		]);

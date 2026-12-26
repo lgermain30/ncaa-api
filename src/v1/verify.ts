@@ -154,16 +154,20 @@ function issue(i: IssueInput): VerifyIssue {
 
 const matchup = (g: V1Game) => `${g.away.shortName} at ${g.home.shortName}`;
 
-/** Integrity of one stored final against its own NCAA final score. */
 /** Goals NCAA's play-by-play credits to "TEAM" rather than a player, by teamId. */
 export function teamCreditedGoals(plays: V1Play[]): Map<string, number> {
 	const out = new Map<string, number>();
 	for (const p of plays)
-		if (p.type === "goal" && p.teamId && /^team$/i.test(p.scorer?.trim() ?? ""))
+		if (
+			p.type === "goal" &&
+			p.teamId &&
+			/(^|\s)team$/i.test(p.scorer?.trim() ?? "")
+		)
 			out.set(p.teamId, (out.get(p.teamId) ?? 0) + 1);
 	return out;
 }
 
+/** Integrity of one stored final against its own NCAA final score. */
 export function gameIssues(
 	game: V1Game,
 	saved: V1Boxscore | null,
@@ -255,7 +259,10 @@ export function gameIssues(
 			);
 		const players = box.players.filter((p) => p.teamId === side.id);
 		const goals = players.reduce((a, p) => a + (p.goals ?? 0), 0);
-		const credited = goals + ((side.id && teamGoals.get(side.id)) || 0);
+		const credited =
+			goals === side.score
+				? goals
+				: goals + ((side.id && teamGoals.get(side.id)) || 0);
 		if (players.length && side.score !== null && credited !== side.score)
 			out.push(
 				issue({
