@@ -10,6 +10,7 @@ import {
 	reviewIssue,
 	runVerification,
 	seasonLineIssues,
+	teamCreditedGoals,
 } from "../src/v1/verify";
 
 const NOW = Date.parse("2026-04-12T12:00:00Z");
@@ -142,6 +143,32 @@ describe("gameIssues", () => {
 			"box-score-mismatch:duke:10/14",
 			"player-goals-mismatch:duke:10/6",
 		]);
+	});
+
+	it("counts goals the play-by-play credits to TEAM toward player goals", () => {
+		const b = box(
+			[
+				player("duke", "Max Smith", 6),
+				player("duke", "Joe Brown", 3),
+				player("unc", "Sam Lee", 8),
+			],
+			{ duke: 10, unc: 8 },
+		);
+		const plays = [
+			{ type: "goal", teamId: "duke", scorer: "TEAM" },
+			{ type: "goal", teamId: "duke", scorer: "Max Smith" },
+			{ type: "goal", teamId: "unc", scorer: "WESLEYAN TEAM" },
+			{ type: "shot", teamId: "unc", scorer: "TEAM" },
+		] as unknown as Parameters<typeof teamCreditedGoals>[0];
+		const credited = teamCreditedGoals(plays);
+		expect([...credited]).toEqual([
+			["duke", 1],
+			["unc", 1],
+		]);
+		expect(gameIssues(game(), b, "2026", NOW).map((i) => i.kind)).toEqual([
+			"player-goals-mismatch",
+		]);
+		expect(gameIssues(game(), b, "2026", NOW, credited)).toEqual([]);
 	});
 
 	it("flags a missing box score only after the grace period", () => {
@@ -420,5 +447,48 @@ describe("hasCorrectionIssue", () => {
 		expect(await hasCorrectionIssue("7")).toBe(true);
 		expect(await hasCorrectionIssue("8")).toBe(false);
 		expect(await hasCorrectionIssue("9")).toBe(false);
+	});
+});
+
+describe("GET /v1/admin/verify", () => {
+	beforeEach(() => resetStore());
+
+	it("?summary=1 returns the run without its issues; the default keeps them", async () => {
+		// Other test files may leave NCAA_HEADER_KEY set in this process.
+		const saved = {
+			NEWS_PUSH_KEY: process.env.NEWS_PUSH_KEY,
+			NCAA_HEADER_KEY: process.env.NCAA_HEADER_KEY,
+		};
+		process.env.NEWS_PUSH_KEY = "test-news-key";
+		delete process.env.NCAA_HEADER_KEY;
+		const { upsertGame, upsertDetail } = await import("../src/store");
+		const { v1 } = await import("../src/v1/routes");
+		await upsertGame(game());
+		await upsertDetail("1", "boxscore", box([player("duke", "Max Smith", 6)]));
+		const run = await runVerification({
+			season: "2026",
+			teams: "none",
+			recheckDays: 0,
+			now: NOW,
+		});
+		const get = async (q: string) =>
+			(await (
+				await v1.handle(
+					new Request(`http://localhost/v1/admin/verify${q}`, {
+						headers: { "x-news-key": "test-news-key" },
+					}),
+				)
+			).json()) as { run: Record<string, unknown> };
+		const head = (await get("?summary=1")).run;
+		expect(head.id).toBe(run.id);
+		expect(head.summary).toEqual(run.summary);
+		expect("issues" in head).toBe(false);
+		expect(((await get("")).run.issues as unknown[]).length).toBe(
+			run.issues.length,
+		);
+		for (const [k, val] of Object.entries(saved)) {
+			if (val === undefined) delete process.env[k];
+			else process.env[k] = val;
+		}
 	});
 });

@@ -1,4 +1,5 @@
 import {
+	getDetail,
 	getGame,
 	getVerify,
 	listFinalsWithBoxscores,
@@ -24,7 +25,13 @@ import {
 	type Sport,
 	type V1TeamDetail,
 } from "./teams";
-import type { V1Boxscore, V1Game, V1PlayerLine } from "./types";
+import type {
+	V1Boxscore,
+	V1Game,
+	V1Play,
+	V1PlayerLine,
+	V1Plays,
+} from "./types";
 
 /*
  * Nightly accuracy check against NCAA. Nothing here overwrites data: every
@@ -149,12 +156,26 @@ function issue(i: IssueInput): VerifyIssue {
 
 const matchup = (g: V1Game) => `${g.away.shortName} at ${g.home.shortName}`;
 
+/** Goals NCAA's play-by-play credits to "TEAM" rather than a player, by teamId. */
+export function teamCreditedGoals(plays: V1Play[]): Map<string, number> {
+	const out = new Map<string, number>();
+	for (const p of plays)
+		if (
+			p.type === "goal" &&
+			p.teamId &&
+			/(^|\s)team$/i.test(p.scorer?.trim() ?? "")
+		)
+			out.set(p.teamId, (out.get(p.teamId) ?? 0) + 1);
+	return out;
+}
+
 /** Integrity of one stored final against its own NCAA final score. */
 export function gameIssues(
 	game: V1Game,
 	saved: V1Boxscore | null,
 	season: string,
 	now = Date.now(),
+	teamGoals: Map<string, number> = new Map(),
 ): VerifyIssue[] {
 	// A saved box with no stats is hidden from users, so it counts as missing.
 	const box = saved && !boxscoreIsBlank(saved) ? saved : null;
@@ -240,7 +261,11 @@ export function gameIssues(
 			);
 		const players = box.players.filter((p) => p.teamId === side.id);
 		const goals = players.reduce((a, p) => a + (p.goals ?? 0), 0);
-		if (players.length && side.score !== null && goals !== side.score)
+		const credited =
+			goals === side.score
+				? goals
+				: goals + ((side.id && teamGoals.get(side.id)) || 0);
+		if (players.length && side.score !== null && credited !== side.score)
 			out.push(
 				issue({
 					...base,
@@ -548,7 +573,21 @@ export async function runVerification(
 			summary.finals += finals.length;
 			for (const { game, box } of finals) {
 				if (box && !boxscoreIsBlank(box)) summary.boxscores++;
-				issues.push(...gameIssues(game, box, season, Date.now()));
+				let found = gameIssues(game, box, season, Date.now());
+				if (found.some((i) => i.kind === "player-goals-mismatch")) {
+					const plays = await getDetail<V1Plays>(game.id, "plays").catch(
+						() => null,
+					);
+					if (plays?.data?.plays?.length)
+						found = gameIssues(
+							game,
+							box,
+							season,
+							Date.now(),
+							teamCreditedGoals(plays.data.plays),
+						);
+				}
+				issues.push(...found);
 			}
 			const recent = finals.filter(
 				(f) => now - startedMs(f.game) <= options.recheckDays * 24 * HOUR_MS,

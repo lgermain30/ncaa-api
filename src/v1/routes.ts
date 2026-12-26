@@ -445,7 +445,13 @@ export const v1 = new Elysia({ prefix: "/v1" })
 		if (!newsPushAuthorized(request)) return forbidden(set);
 		set.headers["Cache-Control"] = "no-store";
 		if (query.history) return { history: await verificationHistory() };
-		return { status: verifyStats, run: await latestVerification() };
+		const run = await latestVerification();
+		// ?summary=1: the run without its issue list, for cheap "is there a new run?" polls
+		if (query.summary && run) {
+			const { issues: _issues, ...head } = run;
+			return { status: verifyStats, run: head };
+		}
+		return { status: verifyStats, run };
 	})
 	.post(
 		"/admin/verify",
