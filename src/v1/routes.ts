@@ -441,13 +441,16 @@ export const v1 = new Elysia({ prefix: "/v1" })
 		return { backfill: stopBackfill() };
 	})
 	// Nightly NCAA accuracy check: latest report (WordPress key or admin key).
-	.get("/admin/verify", async ({ request, query, set }) => {
+	.get("/admin/verify", async ({ request, set }) => {
 		if (!newsPushAuthorized(request)) return forbidden(set);
 		set.headers["Cache-Control"] = "no-store";
-		if (query.history) return { history: await verificationHistory() };
+		// Read the URL directly: the root app's resolve() destructures only page/season,
+		// so Elysia's inferred `query` leaves other keys undefined once v1 is mounted.
+		const params = new URL(request.url).searchParams;
+		if (params.get("history")) return { history: await verificationHistory() };
 		const run = await latestVerification();
 		// ?summary=1: the run without its issue list, for cheap "is there a new run?" polls
-		if (query.summary && run) {
+		if (params.get("summary") && run) {
 			const { issues: _issues, ...head } = run;
 			return { status: verifyStats, run: head };
 		}
