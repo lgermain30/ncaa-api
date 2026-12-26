@@ -106,6 +106,8 @@ export interface VerifySummary {
 	teamsChecked: number;
 	teamsSkipped: number;
 	playersCompared: number;
+	/** Players skipped because their stats source counts more games than NCAA has box scores for. */
+	playersGamesGap: number;
 	issues: number;
 	open: number;
 	newIssues: number;
@@ -370,6 +372,7 @@ type SeasonFields =
 export interface SeasonCheck {
 	issues: VerifyIssue[];
 	compared: number;
+	gamesGap: number;
 	skipped: string | null;
 }
 
@@ -378,6 +381,12 @@ export interface SeasonCheck {
  * NCAA box scores. Only runs when we hold a box score for every final on the
  * team's schedule; otherwise the sums would be short and every line would flag.
  */
+const fullName = (n: string) =>
+	n
+		.toLowerCase()
+		.replace(/#39(?:3a|;)?/g, "")
+		.replace(/[^a-z]/g, "");
+
 export function seasonLineIssues(
 	team: V1TeamDetail,
 	finals: StoredFinalBox[],
@@ -385,6 +394,7 @@ export function seasonLineIssues(
 	const empty = (skipped: string): SeasonCheck => ({
 		issues: [],
 		compared: 0,
+		gamesGap: 0,
 		skipped,
 	});
 	const seo = team.seoName;
@@ -413,7 +423,12 @@ export function seasonLineIssues(
 
 	const sums = new Map<
 		string,
-		{ name: string; number: number | null; totals: Record<string, number> }[]
+		{
+			name: string;
+			number: number | null;
+			games: Set<string>;
+			totals: Record<string, number>;
+		}[]
 	>();
 	for (const f of boxes) {
 		const side = sideOf(f);
@@ -425,14 +440,22 @@ export function seasonLineIssues(
 					: nameKey(p.name)) ?? null;
 			if (!k) continue;
 			const list = sums.get(k) ?? [];
-			let row = list.find(
-				(r) => r.number === null || p.number === null || r.number === p.number,
-			);
+			// Same name, different jersey: one player unless both played in one game.
+			let row =
+				list.find(
+					(r) =>
+						r.number === null || p.number === null || r.number === p.number,
+				) ??
+				list.find(
+					(r) =>
+						!r.games.has(f.game.id) && fullName(r.name) === fullName(p.name),
+				);
 			if (!row) {
-				row = { name: p.name, number: p.number, totals: {} };
+				row = { name: p.name, number: p.number, games: new Set(), totals: {} };
 				list.push(row);
 			}
 			row.number ??= p.number;
+			row.games.add(f.game.id);
 			for (const fld of fields)
 				row.totals[fld] = (row.totals[fld] ?? 0) + (p[fld] ?? 0);
 			sums.set(k, list);
@@ -441,6 +464,7 @@ export function seasonLineIssues(
 	const source = team.statsSource ?? "lax";
 	const issues: VerifyIssue[] = [];
 	let compared = 0;
+	let gamesGap = 0;
 	for (const p of team.roster) {
 		const k = nameKey(p.name);
 		const list = k ? sums.get(k) : undefined;
@@ -448,11 +472,15 @@ export function seasonLineIssues(
 		const n = p.number === null ? null : Number(p.number);
 		const row = list.length === 1 ? list[0] : list.find((r) => r.number === n);
 		if (!row) continue;
-		compared++;
+		// The source counts games NCAA has no box score for: only a box-score
+		// subtotal already above the shown total is still a sure mismatch.
+		const gap = p.gamesPlayed !== null && p.gamesPlayed > row.games.size;
+		if (gap) gamesGap++;
+		else compared++;
 		for (const fld of fields) {
 			const expected = row.totals[fld] ?? 0;
 			const found = p.stats[fld] ?? 0;
-			if (expected === found) continue;
+			if (expected === found || (gap && expected < found)) continue;
 			issues.push(
 				issue({
 					kind: "season-line-mismatch",
@@ -472,7 +500,7 @@ export function seasonLineIssues(
 			);
 		}
 	}
-	return { issues, compared, skipped: null };
+	return { issues, compared, gamesGap, skipped: null };
 }
 
 async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
@@ -507,6 +535,7 @@ export async function runVerification(
 		teamsChecked: 0,
 		teamsSkipped: 0,
 		playersCompared: 0,
+		playersGamesGap: 0,
 		issues: 0,
 		open: 0,
 		newIssues: 0,
@@ -605,6 +634,7 @@ export async function runVerification(
 					if (check.skipped) summary.teamsSkipped++;
 					else summary.teamsChecked++;
 					summary.playersCompared += check.compared;
+					summary.playersGamesGap += check.gamesGap;
 					issues.push(...check.issues);
 				} catch (err) {
 					note(`team ${t.id}`, err);

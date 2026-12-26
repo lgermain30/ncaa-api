@@ -15,6 +15,7 @@ import {
 	classifyPlay,
 	linescoreAddsUp,
 	linescoreFromPlays,
+	nameKey,
 	normalizeBoxscore,
 	normalizeGame,
 	normalizePlays,
@@ -269,6 +270,10 @@ describe("v1 normalize: plays + linescore repair", () => {
 });
 
 describe("v1 normalize: boxscore", () => {
+	it("reads NCAA's garbled apostrophe as an apostrophe in name keys", () => {
+		expect(nameKey("FIONA O'#393aKEEFFE")).toBe(nameKey("Fiona O'Keeffe"));
+	});
+
 	it("derives player faceoffs, saves and team clears from PBP and labels them", () => {
 		const b = normalizeBoxscore("6538796", box, null, pbp);
 		expect(b.derived).toMatchObject({
