@@ -972,6 +972,61 @@ export async function listUsage(sinceDay: string): Promise<UsageRow[]> {
 	}
 }
 
+/**
+ * Game IDs in [fromSeason..toSeason] for `sports` whose stored boxscore has
+ * derived.groundBalls === "none" or derived.turnovers === "none" AND also
+ * have stored play-by-play. Used for non-destructive PBP GB/TO backfill.
+ */
+export async function listMissingGbToGameIds(opts: {
+	fromSeason: number;
+	toSeason: number;
+	sports: string[];
+	limit?: number;
+}): Promise<string[]> {
+	await initStore();
+	const fromDate = `${opts.fromSeason}-01-01`;
+	const toDate = `${opts.toSeason}-12-31`;
+	const cap = Math.max(1, Math.min(opts.limit ?? 20000, 50000));
+	if (!sql) {
+		const out: string[] = [];
+		for (const [id, entry] of memGames) {
+			const g = entry.game;
+			if (!opts.sports.includes(g.sport)) continue;
+			if (g.date < fromDate || g.date > toDate) continue;
+			const b = memDetails.get(`${id}:boxscore`)?.data as
+				| V1Boxscore
+				| undefined;
+			const p = memDetails.get(`${id}:plays`);
+			if (!b || !p) continue;
+			if (b.derived?.groundBalls === "none" || b.derived?.turnovers === "none") {
+				out.push(id);
+				if (out.length >= cap) break;
+			}
+		}
+		return out;
+	}
+	try {
+		const rows = (await sql`
+			SELECT g.id
+			FROM games g
+			JOIN game_details b ON b.game_id = g.id AND b.kind = 'boxscore'
+			JOIN game_details p ON p.game_id = g.id AND p.kind = 'plays'
+			WHERE g.sport IN ${sql(opts.sports)}
+			  AND g.game_date >= ${fromDate}::date
+			  AND g.game_date <= ${toDate}::date
+			  AND (
+			    b.data->'derived'->>'groundBalls' = 'none'
+			    OR b.data->'derived'->>'turnovers' = 'none'
+			  )
+			ORDER BY g.game_date ASC, g.id ASC
+			LIMIT ${cap}`) as Array<{ id: string }>;
+		return rows.map((r) => String(r.id));
+	} catch (err) {
+		recordError(err);
+		return [];
+	}
+}
+
 export async function pingStore(): Promise<boolean> {
 	await initStore();
 	if (!sql) return false;
