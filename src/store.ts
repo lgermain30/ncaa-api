@@ -1182,6 +1182,7 @@ export async function finishWpJob(
 	ok: boolean,
 	result: unknown,
 ): Promise<WpJob | null> {
+	if (!Number.isInteger(id) || id < 1) return null;
 	await initStore();
 	storeStats.writes++;
 	const status: WpJobStatus = ok ? "done" : "failed";
