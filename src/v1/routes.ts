@@ -1,15 +1,17 @@
 import { Elysia } from "elysia";
 import * as v from "valibot";
 import { pollerStats } from "../poller";
-import { UpstreamError } from "../upstream";
 import {
+	claimWpJobs,
+	enqueueWpJob,
+	finishWpJob,
 	getDetail,
 	listMissingGbToGameIds,
+	listWpJobs,
 	upsertDetail,
 } from "../store";
+import { UpstreamError } from "../upstream";
 import { backfillProgress, startBackfill, stopBackfill } from "./backfill";
-import { fillMissingGbTo } from "./pbpbox";
-import type { V1Boxscore, V1Plays } from "./types";
 import {
 	eventStats,
 	eventsSince,
@@ -23,6 +25,7 @@ import {
 import { getMatchup } from "./matchup";
 import { getNews, ingestNews } from "./news";
 import { withOdds } from "./odds";
+import { fillMissingGbTo } from "./pbpbox";
 import { isPreviewId } from "./preview";
 import { replayStatus, startReplay, stopReplay } from "./replay";
 import { rosterBioStats } from "./rosterbio";
@@ -42,6 +45,7 @@ import {
 } from "./service";
 import { getTeam, getTeams, lookupTeam } from "./teams";
 import { getTeamStats } from "./teamstats";
+import type { V1Boxscore, V1Plays } from "./types";
 import { recordUsage, usageReport, usageStats } from "./usage";
 import {
 	applyCorrection,
@@ -249,6 +253,18 @@ function newsPushAuthorized(request: Request) {
 	);
 }
 
+/** What cln-publisher knows how to run on the site. */
+export const WP_JOB_KINDS = [
+	"post",
+	"update_post",
+	"posts",
+	"hero",
+	"sync_recruits",
+	"versions",
+	"plugin",
+	"check",
+] as const;
+
 function forbidden(set: Ctx["set"]) {
 	set.status = 403;
 	set.headers["Cache-Control"] = "no-store";
@@ -433,9 +449,7 @@ export const v1 = new Elysia({ prefix: "/v1" })
 				fromSeason: v.optional(
 					v.pipe(v.number(), v.integer(), v.minValue(2000)),
 				),
-				toSeason: v.optional(
-					v.pipe(v.number(), v.integer(), v.minValue(2000)),
-				),
+				toSeason: v.optional(v.pipe(v.number(), v.integer(), v.minValue(2000))),
 				sports: v.optional(v.array(sportParam)),
 				gameIds: v.optional(v.array(v.string())),
 				limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
@@ -523,6 +537,54 @@ export const v1 = new Elysia({ prefix: "/v1" })
 		return { backfill: stopBackfill() };
 	})
 	// Nightly NCAA accuracy check: latest report (WordPress key or admin key).
+	// Work queue for collegelacrossenews.com: Devin queues posts / hero / plugin
+	// updates (admin key); the site's cln-publisher plugin claims and runs them
+	// (news key), so nothing has to get through the site's firewall.
+	.post(
+		"/admin/wp-jobs",
+		async ({ request, body, set }) => {
+			if (!adminAuthorized(request)) return forbidden(set);
+			set.headers["Cache-Control"] = "no-store";
+			set.status = 201;
+			return { job: await enqueueWpJob(body.kind, body.payload ?? {}) };
+		},
+		{
+			body: v.object({
+				kind: v.picklist(WP_JOB_KINDS),
+				payload: v.optional(v.record(v.string(), v.unknown())),
+			}),
+		},
+	)
+	.get("/admin/wp-jobs", async ({ request, set }) => {
+		if (!adminAuthorized(request)) return forbidden(set);
+		set.headers["Cache-Control"] = "no-store";
+		const params = new URL(request.url).searchParams;
+		const id = Number(params.get("id")) || undefined;
+		const limit = Math.min(200, Math.max(1, Number(params.get("limit")) || 20));
+		return { jobs: await listWpJobs(limit, id) };
+	})
+	.post("/admin/wp-jobs/claim", async ({ request, set }) => {
+		if (!newsPushAuthorized(request)) return forbidden(set);
+		set.headers["Cache-Control"] = "no-store";
+		const params = new URL(request.url).searchParams;
+		const limit = Math.min(10, Math.max(1, Number(params.get("limit")) || 3));
+		return { jobs: await claimWpJobs(limit) };
+	})
+	.post(
+		"/admin/wp-jobs/:id/done",
+		async ({ request, params, body, set }) => {
+			if (!newsPushAuthorized(request)) return forbidden(set);
+			set.headers["Cache-Control"] = "no-store";
+			const job = await finishWpJob(
+				Number(params.id),
+				body.ok,
+				body.result ?? null,
+			);
+			if (!job) return notFound(set, "job");
+			return { job };
+		},
+		{ body: v.object({ ok: v.boolean(), result: v.optional(v.unknown()) }) },
+	)
 	.get("/admin/verify", async ({ request, set }) => {
 		if (!newsPushAuthorized(request)) return forbidden(set);
 		set.headers["Cache-Control"] = "no-store";
