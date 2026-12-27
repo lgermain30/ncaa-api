@@ -265,6 +265,21 @@ export const WP_JOB_KINDS = [
 	"check",
 ] as const;
 
+/**
+ * Ask the site to run its queue now instead of at its next 5-minute cron.
+ * Best effort: the cron picks the job up anyway if this doesn't get through.
+ */
+function kickWpJobs() {
+	const key = process.env.NEWS_PUSH_KEY;
+	const site = process.env.CLN_SITE_URL ?? "https://collegelacrossenews.com";
+	if (!key || process.env.NODE_ENV === "test") return;
+	fetch(`${site}/wp-json/cln-publisher/v1/tick`, {
+		method: "POST",
+		headers: { "x-news-key": key },
+		signal: AbortSignal.timeout(90_000),
+	}).catch(() => {});
+}
+
 function forbidden(set: Ctx["set"]) {
 	set.status = 403;
 	set.headers["Cache-Control"] = "no-store";
@@ -545,8 +560,10 @@ export const v1 = new Elysia({ prefix: "/v1" })
 		async ({ request, body, set }) => {
 			if (!adminAuthorized(request)) return forbidden(set);
 			set.headers["Cache-Control"] = "no-store";
+			const job = await enqueueWpJob(body.kind, body.payload ?? {});
+			kickWpJobs();
 			set.status = 201;
-			return { job: await enqueueWpJob(body.kind, body.payload ?? {}) };
+			return { job };
 		},
 		{
 			body: v.object({
