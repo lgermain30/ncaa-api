@@ -1092,12 +1092,12 @@ function rowToJob(r: WpJobRow): WpJob {
 		kind: r.kind,
 		status: r.status,
 		attempts: Number(r.attempts),
-		result: r.result == null ? null : parseJson(r.result),
+		result: r.result ?? null,
 		createdAt: iso(r.created_at) as string,
 		claimedAt: iso(r.claimed_at),
 		doneAt: iso(r.done_at),
 	};
-	if (r.payload !== undefined) job.payload = parseJson(r.payload);
+	if (r.payload !== undefined) job.payload = r.payload;
 	return job;
 }
 const withoutPayload = ({ payload: _p, ...j }: WpJob): WpJob => ({ ...j });
@@ -1107,6 +1107,8 @@ export async function enqueueWpJob(
 	payload: unknown,
 ): Promise<WpJob> {
 	await initStore();
+	if (!sql && process.env.DATABASE_URL)
+		throw new Error("job store unavailable (Postgres not connected)");
 	storeStats.writes++;
 	if (!sql) {
 		const job: WpJob = {
@@ -1186,15 +1188,17 @@ export async function finishWpJob(
 	if (!sql) {
 		const j = memJobs.find((x) => x.id === id);
 		if (!j) return null;
-		Object.assign(j, { status, result, doneAt: new Date().toISOString() });
+		if (!j.doneAt)
+			Object.assign(j, { status, result, doneAt: new Date().toISOString() });
 		return withoutPayload(j);
 	}
 	const json = JSON.stringify(result ?? null);
 	const rows = await sql<WpJobRow[]>`
 		UPDATE wp_jobs SET status = ${status}, result = ${json}::text::jsonb, done_at = now()
-		WHERE id = ${id}
+		WHERE id = ${id} AND done_at IS NULL
 		RETURNING id, kind, status, attempts, result, created_at, claimed_at, done_at`;
-	return rows[0] ? rowToJob(rows[0]) : null;
+	if (rows[0]) return rowToJob(rows[0]);
+	return (await listWpJobs(1, id))[0] ?? null;
 }
 
 /** Recent jobs, newest first, without payloads (or one job by id). */
