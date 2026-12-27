@@ -342,6 +342,14 @@ export function boxCorrections(
 			continue;
 		}
 		for (const f of LINE_FIELDS) {
+			// Don't let NCAA's all-zero box scores overwrite PBP-derived GB/TO.
+			if (
+				(f === "groundBalls" || f === "turnovers") &&
+				stored.derived?.[f] === "pbp" &&
+				fresh.derived?.[f] === "none"
+			) {
+				continue;
+			}
 			const a = p[f] ?? null;
 			const b = mine[f] ?? null;
 			if (a === null || a === b) continue;

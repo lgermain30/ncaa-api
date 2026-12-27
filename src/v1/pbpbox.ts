@@ -527,3 +527,60 @@ export function boxscoreFromPlays(
 		: final.derived;
 	return { ...final, status, players, teamStats, derived, updatedAt };
 }
+
+/**
+ * Fill groundBalls and/or turnovers from play-by-play when NCAA published
+ * zeros for every player and team (e.g. 2025-2026 women's box scores), without
+ * overwriting any stat NCAA already published in the box score.
+ */
+export function fillMissingGbTo(
+	box: V1Boxscore,
+	plays: V1Play[],
+): V1Boxscore {
+	const needGb = box.derived.groundBalls === "none";
+	const needTo = box.derived.turnovers === "none";
+	if ((!needGb && !needTo) || !plays.length || !box.players.length) return box;
+
+	const fromPlays = boxscoreFromPlays(
+		box,
+		plays,
+		box.status,
+		box.updatedAt,
+		false,
+	);
+	const fillGb = needGb && fromPlays.players.some((p) => p.groundBalls > 0);
+	const fillTo = needTo && fromPlays.players.some((p) => p.turnovers > 0);
+	if (!fillGb && !fillTo) return box;
+
+	const players = box.players.map((p, i) => {
+		const d = fromPlays.players[i];
+		if (!d) return p;
+		return {
+			...p,
+			groundBalls: fillGb ? d.groundBalls : p.groundBalls,
+			turnovers: fillTo ? d.turnovers : p.turnovers,
+		};
+	});
+	const teamStats = box.teamStats.map((t) => {
+		const mine = players.filter((p) => p.teamId === t.teamId);
+		return {
+			...t,
+			groundBalls: fillGb
+				? mine.reduce((n, p) => n + p.groundBalls, 0)
+				: t.groundBalls,
+			turnovers: fillTo
+				? mine.reduce((n, p) => n + p.turnovers, 0)
+				: t.turnovers,
+		};
+	});
+	return {
+		...box,
+		players,
+		teamStats,
+		derived: {
+			...box.derived,
+			groundBalls: fillGb ? "pbp" : box.derived.groundBalls,
+			turnovers: fillTo ? "pbp" : box.derived.turnovers,
+		},
+	};
+}

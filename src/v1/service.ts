@@ -31,6 +31,7 @@ import {
 	boxscoreFromPlays,
 	boxscoreIsBlank,
 	boxscoreIsEmpty,
+	fillMissingGbTo,
 	rosterFromPlays,
 } from "./pbpbox";
 import { getPreviewGame, isPreviewId } from "./preview";
@@ -429,6 +430,8 @@ export async function fetchDetails(
 			boxscore.updatedAt,
 			true,
 		);
+	} else {
+		boxscore = fillMissingGbTo(boxscore, plays.plays);
 	}
 	return { boxscore, plays, stored: game };
 }
