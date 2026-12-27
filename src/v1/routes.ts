@@ -2,7 +2,14 @@ import { Elysia } from "elysia";
 import * as v from "valibot";
 import { pollerStats } from "../poller";
 import { UpstreamError } from "../upstream";
+import {
+	getDetail,
+	listMissingGbToGameIds,
+	upsertDetail,
+} from "../store";
 import { backfillProgress, startBackfill, stopBackfill } from "./backfill";
+import { fillMissingGbTo } from "./pbpbox";
+import type { V1Boxscore, V1Plays } from "./types";
 import {
 	eventStats,
 	eventsSince,
@@ -358,6 +365,81 @@ export const v1 = new Elysia({ prefix: "/v1" })
 				divisions: v.optional(v.array(divisionParam)),
 				details: v.optional(v.boolean()),
 				skipStored: v.optional(v.boolean()),
+			}),
+		},
+	)
+	// Non-destructive PBP GB/TO backfill from already-stored Postgres boxscore+plays.
+	// Only touches games where derived.groundBalls === "none" or derived.turnovers === "none".
+	.post(
+		"/admin/backfill-gb-to",
+		async ({ request, body, set }) => {
+			if (!adminAuthorized(request)) return forbidden(set);
+			set.headers["Cache-Control"] = "no-store";
+			const ids = body.gameIds?.length
+				? body.gameIds
+				: await listMissingGbToGameIds({
+						fromSeason: body.fromSeason ?? 2025,
+						toSeason: body.toSeason ?? 2026,
+						sports: body.sports ?? ["lacrosse-women"],
+						limit: body.limit ?? 2000,
+					});
+			let updated = 0;
+			let unchanged = 0;
+			let gbFilled = 0;
+			let toFilled = 0;
+			const dryRun = body.dryRun ?? false;
+			for (const id of ids) {
+				const [b, p] = await Promise.all([
+					getDetail<V1Boxscore>(id, "boxscore"),
+					getDetail<V1Plays>(id, "plays"),
+				]);
+				if (!b?.data || !p?.data?.plays?.length) {
+					unchanged++;
+					continue;
+				}
+				const filled = fillMissingGbTo(b.data, p.data.plays);
+				if (filled === b.data) {
+					unchanged++;
+					continue;
+				}
+				if (
+					b.data.derived.groundBalls === "none" &&
+					filled.derived.groundBalls === "pbp"
+				) {
+					gbFilled++;
+				}
+				if (
+					b.data.derived.turnovers === "none" &&
+					filled.derived.turnovers === "pbp"
+				) {
+					toFilled++;
+				}
+				if (!dryRun) {
+					await upsertDetail(id, "boxscore", filled);
+				}
+				updated++;
+			}
+			return {
+				dryRun,
+				scanned: ids.length,
+				updated,
+				unchanged,
+				gbFilled,
+				toFilled,
+			};
+		},
+		{
+			body: v.object({
+				fromSeason: v.optional(
+					v.pipe(v.number(), v.integer(), v.minValue(2000)),
+				),
+				toSeason: v.optional(
+					v.pipe(v.number(), v.integer(), v.minValue(2000)),
+				),
+				sports: v.optional(v.array(sportParam)),
+				gameIds: v.optional(v.array(v.string())),
+				limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+				dryRun: v.optional(v.boolean()),
 			}),
 		},
 	)
