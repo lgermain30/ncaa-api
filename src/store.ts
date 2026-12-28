@@ -11,6 +11,9 @@ import type { V1Boxscore, V1Game, V1TeamLine } from "./v1/types";
  *   roster_bios   key -> jsonb  player height/weight/HS scraped from school sites
  *   lax_seasons   key -> jsonb  past-season team pages (lax.com) kept as our own
  *                 copy once their results agree with the NCAA games we store
+ *   wp_jobs       work queued for collegelacrossenews.com (posts, hero, plugin
+ *                 updates); the site pulls and runs it, so nothing has to reach
+ *                 the site through its firewall
  */
 
 export type DetailKind = "boxscore" | "plays";
@@ -107,6 +110,18 @@ const SCHEMA = [
 		data jsonb NOT NULL,
 		updated_at timestamptz NOT NULL DEFAULT now()
 	)`,
+	`CREATE TABLE IF NOT EXISTS wp_jobs (
+		id serial PRIMARY KEY,
+		kind text NOT NULL,
+		payload jsonb NOT NULL,
+		status text NOT NULL DEFAULT 'pending',
+		attempts integer NOT NULL DEFAULT 0,
+		result jsonb,
+		created_at timestamptz NOT NULL DEFAULT now(),
+		claimed_at timestamptz,
+		done_at timestamptz
+	)`,
+	`CREATE INDEX IF NOT EXISTS wp_jobs_open_idx ON wp_jobs (id) WHERE done_at IS NULL`,
 ];
 
 /** Connects and applies the schema once; safe to call repeatedly. */
@@ -998,7 +1013,10 @@ export async function listMissingGbToGameIds(opts: {
 				| undefined;
 			const p = memDetails.get(`${id}:plays`);
 			if (!b || !p) continue;
-			if (b.derived?.groundBalls === "none" || b.derived?.turnovers === "none") {
+			if (
+				b.derived?.groundBalls === "none" ||
+				b.derived?.turnovers === "none"
+			) {
 				out.push(id);
 				if (out.length >= cap) break;
 			}
@@ -1037,4 +1055,173 @@ export async function pingStore(): Promise<boolean> {
 		recordError(err);
 		return false;
 	}
+}
+
+export type WpJobStatus = "pending" | "claimed" | "done" | "failed";
+export interface WpJob {
+	id: number;
+	kind: string;
+	status: WpJobStatus;
+	attempts: number;
+	result: unknown;
+	createdAt: string;
+	claimedAt: string | null;
+	doneAt: string | null;
+	payload?: unknown;
+}
+/** A claimed job not finished within this window is handed out again. */
+export const WP_JOB_RECLAIM_MS = 15 * 60 * 1000;
+export const WP_JOB_MAX_ATTEMPTS = 3;
+const memJobs: WpJob[] = [];
+
+type WpJobRow = {
+	id: number;
+	kind: string;
+	status: WpJobStatus;
+	attempts: number;
+	result: unknown;
+	payload?: unknown;
+	created_at: string | Date;
+	claimed_at: string | Date | null;
+	done_at: string | Date | null;
+};
+const iso = (d: string | Date | null) => (d ? new Date(d).toISOString() : null);
+function rowToJob(r: WpJobRow): WpJob {
+	const job: WpJob = {
+		id: Number(r.id),
+		kind: r.kind,
+		status: r.status,
+		attempts: Number(r.attempts),
+		result: r.result ?? null,
+		createdAt: iso(r.created_at) as string,
+		claimedAt: iso(r.claimed_at),
+		doneAt: iso(r.done_at),
+	};
+	if (r.payload !== undefined) job.payload = r.payload;
+	return job;
+}
+const withoutPayload = ({ payload: _p, ...j }: WpJob): WpJob => ({ ...j });
+
+export async function enqueueWpJob(
+	kind: string,
+	payload: unknown,
+): Promise<WpJob> {
+	await initStore();
+	if (!sql && process.env.DATABASE_URL)
+		throw new Error("job store unavailable (Postgres not connected)");
+	storeStats.writes++;
+	if (!sql) {
+		const job: WpJob = {
+			id: memJobs.length + 1,
+			kind,
+			status: "pending",
+			attempts: 0,
+			result: null,
+			createdAt: new Date().toISOString(),
+			claimedAt: null,
+			doneAt: null,
+			payload,
+		};
+		memJobs.push(job);
+		return withoutPayload(job);
+	}
+	const json = JSON.stringify(payload ?? {});
+	const rows = await sql<WpJobRow[]>`
+		INSERT INTO wp_jobs (kind, payload) VALUES (${kind}, ${json}::text::jsonb)
+		RETURNING id, kind, status, attempts, result, created_at, claimed_at, done_at`;
+	return rowToJob(rows[0] as WpJobRow);
+}
+
+/**
+ * Hand the site its next jobs (oldest first), with payloads. A job claimed
+ * more than WP_JOB_RECLAIM_MS ago without a result is retried, up to
+ * WP_JOB_MAX_ATTEMPTS, then marked failed.
+ */
+export async function claimWpJobs(limit: number): Promise<WpJob[]> {
+	await initStore();
+	const cutoff = new Date(Date.now() - WP_JOB_RECLAIM_MS);
+	if (!sql) {
+		const out: WpJob[] = [];
+		for (const j of memJobs) {
+			if (out.length >= limit) break;
+			const stale =
+				j.status === "claimed" && j.claimedAt && new Date(j.claimedAt) < cutoff;
+			if (j.status !== "pending" && !stale) continue;
+			if (j.attempts >= WP_JOB_MAX_ATTEMPTS) {
+				j.status = "failed";
+				j.doneAt = new Date().toISOString();
+				j.result = { error: "no result after retries" };
+				continue;
+			}
+			j.status = "claimed";
+			j.attempts++;
+			j.claimedAt = new Date().toISOString();
+			out.push({ ...j });
+		}
+		return out;
+	}
+	await sql`
+		UPDATE wp_jobs SET status = 'failed', done_at = now(),
+			result = '{"error":"no result after retries"}'::jsonb
+		WHERE status = 'claimed' AND claimed_at < ${cutoff}
+			AND attempts >= ${WP_JOB_MAX_ATTEMPTS}`;
+	const rows = await sql<WpJobRow[]>`
+		UPDATE wp_jobs SET status = 'claimed', claimed_at = now(), attempts = attempts + 1
+		WHERE id IN (
+			SELECT id FROM wp_jobs
+			WHERE done_at IS NULL
+				AND (status = 'pending' OR (status = 'claimed' AND claimed_at < ${cutoff}))
+			ORDER BY id LIMIT ${limit}
+			FOR UPDATE SKIP LOCKED)
+		RETURNING id, kind, status, attempts, result, payload, created_at, claimed_at, done_at`;
+	return rows.map(rowToJob).sort((a, b) => a.id - b.id);
+}
+
+export async function finishWpJob(
+	id: number,
+	ok: boolean,
+	result: unknown,
+): Promise<WpJob | null> {
+	if (!Number.isInteger(id) || id < 1) return null;
+	await initStore();
+	storeStats.writes++;
+	const status: WpJobStatus = ok ? "done" : "failed";
+	if (!sql) {
+		const j = memJobs.find((x) => x.id === id);
+		if (!j) return null;
+		if (!j.doneAt)
+			Object.assign(j, { status, result, doneAt: new Date().toISOString() });
+		return withoutPayload(j);
+	}
+	const json = JSON.stringify(result ?? null);
+	const rows = await sql<WpJobRow[]>`
+		UPDATE wp_jobs SET status = ${status}, result = ${json}::text::jsonb, done_at = now()
+		WHERE id = ${id} AND done_at IS NULL
+		RETURNING id, kind, status, attempts, result, created_at, claimed_at, done_at`;
+	if (rows[0]) return rowToJob(rows[0]);
+	return (await listWpJobs(1, id))[0] ?? null;
+}
+
+/** Recent jobs, newest first, without payloads (or one job by id). */
+export async function listWpJobs(limit: number, id?: number): Promise<WpJob[]> {
+	await initStore();
+	if (!sql) {
+		const all = id
+			? memJobs.filter((j) => j.id === id)
+			: [...memJobs].reverse();
+		return all.slice(0, limit).map(withoutPayload);
+	}
+	const rows = id
+		? await sql<WpJobRow[]>`
+			SELECT id, kind, status, attempts, result, created_at, claimed_at, done_at
+			FROM wp_jobs WHERE id = ${id}`
+		: await sql<WpJobRow[]>`
+			SELECT id, kind, status, attempts, result, created_at, claimed_at, done_at
+			FROM wp_jobs ORDER BY id DESC LIMIT ${limit}`;
+	return rows.map(rowToJob);
+}
+
+/** Test hook: forget in-memory jobs. */
+export function resetMemWpJobs() {
+	memJobs.length = 0;
 }
