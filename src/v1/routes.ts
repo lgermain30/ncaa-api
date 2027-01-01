@@ -666,9 +666,9 @@ export const v1 = new Elysia({ prefix: "/v1" })
 	.post("/admin/verify/swap-sides/:id", async ({ request, params, set }) => {
 		if (!adminAuthorized(request)) return forbidden(set);
 		set.headers["Cache-Control"] = "no-store";
-		const updatedAt = await swapSides(params.id);
-		if (!updatedAt) return notFound(set, "box score");
-		return { swapped: true, updatedAt };
+		const result = await swapSides(params.id);
+		if (!result) return notFound(set, "two-team box score");
+		return { swapped: true, ...result };
 	})
 	// Accept NCAA's corrected box score for a game flagged as ncaa-correction (WordPress Data Checks or admin key).
 	.post("/admin/verify/apply/:id", async ({ request, params, set }) => {

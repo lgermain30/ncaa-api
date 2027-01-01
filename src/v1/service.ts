@@ -25,6 +25,8 @@ import {
 	normalizeBoxscore,
 	normalizeGame,
 	normalizePlays,
+	swapBoxSides,
+	swapPlaySides,
 } from "./normalize";
 import {
 	boxscoreDisagrees,
@@ -444,7 +446,20 @@ export async function refreshDetails(
 	try {
 		const fetched = await fetchDetails(gameId);
 		if (!fetched) return null;
-		const { boxscore, plays, stored } = fetched;
+		const { stored } = fetched;
+		let { boxscore, plays } = fetched;
+		// Keep a reviewed swap-sides fix: NCAA still files the lines under the opponent.
+		const saved = await getDetail<V1Boxscore>(gameId, "boxscore").catch(
+			() => null,
+		);
+		if (saved?.data?.sidesSwapped) {
+			const box = swapBoxSides(boxscore);
+			const pbp = swapPlaySides(plays);
+			if (box && pbp) {
+				boxscore = box;
+				plays = pbp;
+			}
+		}
 		await Promise.all([
 			upsertDetail(gameId, "boxscore", boxscore),
 			upsertDetail(gameId, "plays", plays),

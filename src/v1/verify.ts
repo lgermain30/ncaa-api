@@ -7,7 +7,7 @@ import {
 	upsertDetail,
 	upsertVerify,
 } from "../store";
-import { linescoreAddsUp } from "./normalize";
+import { linescoreAddsUp, swapBoxSides, swapPlaySides } from "./normalize";
 import { boxscoreIsBlank } from "./pbpbox";
 import {
 	fetchDetails,
@@ -609,8 +609,12 @@ export async function runVerification(
 						updatedAt: game.updatedAt,
 					});
 					summary.rechecked++;
-					if (fresh)
-						issues.push(...boxCorrections(game, box, fresh.boxscore, season));
+					const freshBox =
+						fresh && box.sidesSwapped
+							? (swapBoxSides(fresh.boxscore) ?? fresh.boxscore)
+							: fresh?.boxscore;
+					if (freshBox)
+						issues.push(...boxCorrections(game, box, freshBox, season));
 				} catch (err) {
 					note(`recheck ${game.id}`, err);
 				}
@@ -791,38 +795,6 @@ export async function applyCorrection(gameId: string) {
 	return details ? details.boxscore.updatedAt : null;
 }
 
-/** The other side's team id, for lines NCAA filed under the wrong team. */
-function otherSide(ids: [string, string], id: string | null): string | null {
-	return id === ids[0] ? ids[1] : id === ids[1] ? ids[0] : id;
-}
-
-/** Box score with the two teams' player and team lines swapped (names and score stay put). */
-export function swapBoxSides(box: V1Boxscore): V1Boxscore {
-	if (box.teams.length !== 2) return box;
-	const ids: [string, string] = [box.teams[0].teamId, box.teams[1].teamId];
-	return {
-		...box,
-		teamStats: box.teamStats.map((t) => ({
-			...t,
-			teamId: otherSide(ids, t.teamId) ?? t.teamId,
-		})),
-		players: box.players.map((p) => ({
-			...p,
-			teamId: otherSide(ids, p.teamId) ?? p.teamId,
-		})),
-	};
-}
-
-/** Play-by-play with each play credited to the other team. */
-export function swapPlaySides(plays: V1Plays): V1Plays {
-	if (plays.teams.length !== 2) return plays;
-	const ids: [string, string] = [plays.teams[0].teamId, plays.teams[1].teamId];
-	return {
-		...plays,
-		plays: plays.plays.map((p) => ({ ...p, teamId: otherSide(ids, p.teamId) })),
-	};
-}
-
 /**
  * Reviewed fix for a game whose NCAA box score files each team's players under
  * the opponent (the stored final and both schools' official boxes agree on the
@@ -831,18 +803,26 @@ export function swapPlaySides(plays: V1Plays): V1Plays {
 export async function swapSides(gameId: string) {
 	const updatedAt = new Date().toISOString();
 	const box = await getDetail<V1Boxscore>(gameId, "boxscore");
-	if (!box?.data?.teams) return null;
-	await upsertDetail(gameId, "boxscore", {
-		...swapBoxSides(box.data),
-		updatedAt,
-	});
+	const swappedBox = box?.data ? swapBoxSides(box.data) : null;
+	if (!swappedBox) return null;
 	const plays = await getDetail<V1Plays>(gameId, "plays").catch(() => null);
-	if (plays?.data?.plays)
-		await upsertDetail(gameId, "plays", {
-			...swapPlaySides(plays.data),
-			updatedAt,
-		});
-	return updatedAt;
+	const swappedPlays = plays?.data ? swapPlaySides(plays.data) : null;
+	if (plays?.data && !swappedPlays) return null;
+	await upsertDetail(gameId, "boxscore", { ...swappedBox, updatedAt });
+	if (swappedPlays)
+		await upsertDetail(gameId, "plays", { ...swappedPlays, updatedAt });
+	const [savedBox, savedPlays] = await Promise.all([
+		getDetail(gameId, "boxscore"),
+		swappedPlays ? getDetail(gameId, "plays") : null,
+	]);
+	if (
+		savedBox?.updatedAt !== updatedAt ||
+		(swappedPlays && savedPlays?.updatedAt !== updatedAt)
+	)
+		throw new Error(
+			`swap-sides ${gameId}: stored details were not both updated`,
+		);
+	return { updatedAt, sidesSwapped: swappedBox.sidesSwapped === true };
 }
 
 function etHour(now: Date): number {

@@ -1018,3 +1018,39 @@ export function normalizePlays(
 		updatedAt: now.toISOString(),
 	};
 }
+
+/** The other side's team id, for lines NCAA filed under the wrong team. */
+function otherSide(ids: [string, string], id: string | null): string | null {
+	return id === ids[0] ? ids[1] : id === ids[1] ? ids[0] : id;
+}
+
+/**
+ * Box score with the two teams' player and team lines swapped (names and score
+ * stay put); toggles `sidesSwapped`. Null unless it has exactly two teams.
+ */
+export function swapBoxSides(box: V1Boxscore): V1Boxscore | null {
+	if (box.teams?.length !== 2) return null;
+	const ids: [string, string] = [box.teams[0].teamId, box.teams[1].teamId];
+	return {
+		...box,
+		teamStats: box.teamStats.map((t) => ({
+			...t,
+			teamId: otherSide(ids, t.teamId) ?? t.teamId,
+		})),
+		players: box.players.map((p) => ({
+			...p,
+			teamId: otherSide(ids, p.teamId) ?? p.teamId,
+		})),
+		sidesSwapped: !box.sidesSwapped,
+	};
+}
+
+/** Play-by-play with each play credited to the other team. Null unless it has exactly two teams. */
+export function swapPlaySides(plays: V1Plays): V1Plays | null {
+	if (plays.teams?.length !== 2) return null;
+	const ids: [string, string] = [plays.teams[0].teamId, plays.teams[1].teamId];
+	return {
+		...plays,
+		plays: plays.plays.map((p) => ({ ...p, teamId: otherSide(ids, p.teamId) })),
+	};
+}
