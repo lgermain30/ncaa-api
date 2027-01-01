@@ -532,6 +532,53 @@ export async function listFinalsWithBoxscores(
 		}));
 }
 
+/** A team's finals in a season (any division) with the stored box score, by NCAA seoName. */
+export async function listTeamFinalBoxes(
+	sport: string,
+	seoName: string,
+	from: string,
+	to: string,
+): Promise<StoredFinalBox[]> {
+	await initStore();
+	if (sql) {
+		try {
+			const rows = await sql<{ game: unknown; box: unknown }[]>`
+				SELECT g.data AS game, d.data AS box
+				FROM games g
+				LEFT JOIN game_details d ON d.game_id = g.id AND d.kind = 'boxscore'
+				WHERE g.sport = ${sport} AND g.state = 'final'
+					AND g.game_date BETWEEN ${from} AND ${to}
+					AND (g.data->'home'->>'seoName' = ${seoName}
+						OR g.data->'away'->>'seoName' = ${seoName})
+				ORDER BY g.game_date, g.id`;
+			return rows.map((r) => ({
+				game: parseJson(r.game) as V1Game,
+				box: r.box ? (parseJson(r.box) as V1Boxscore) : null,
+			}));
+		} catch (err) {
+			recordError(err);
+		}
+	}
+	return [...memGames.values()]
+		.filter(
+			({ game }) =>
+				game.sport === sport &&
+				game.status.state === "final" &&
+				game.date >= from &&
+				game.date <= to &&
+				(game.home.seoName === seoName || game.away.seoName === seoName),
+		)
+		.sort(
+			(a, b) =>
+				a.game.date.localeCompare(b.game.date) ||
+				a.game.id.localeCompare(b.game.id),
+		)
+		.map(({ game }) => ({
+			game,
+			box: (memDetails.get(`${game.id}:boxscore`)?.data as V1Boxscore) ?? null,
+		}));
+}
+
 export interface StoredTeamFinal {
 	game: V1Game;
 	/** box score team lines; null when we hold no box score */
