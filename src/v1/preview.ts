@@ -1,3 +1,4 @@
+import { getPreseasonGameById } from "./preseason";
 import { type Division, getTeams, type Sport, type V1TeamSummary } from "./teams";
 import type { V1Game, V1Team } from "./types";
 
@@ -89,6 +90,8 @@ export function previewGameFrom(
 export async function getPreviewGame(id: string): Promise<V1Game | null> {
 	const parsed = parsePreviewId(id);
 	if (!parsed) return null;
+	const scheduled = await getPreseasonGameById(id).catch(() => null);
+	if (scheduled) return scheduled;
 	const { data: teams } = await getTeams(parsed.sport, parsed.division);
 	const home = teams.find((t) => t.id === parsed.homeId);
 	const away = teams.find((t) => t.id === parsed.awayId);

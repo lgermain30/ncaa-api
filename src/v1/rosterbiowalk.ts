@@ -1,6 +1,12 @@
 import { getBio } from "../store";
 import { bioIsFresh, bioKey, refreshRosterBio } from "./rosterbio";
+import {
+	refreshSchedule,
+	scheduleIsFresh,
+	scheduleKey,
+} from "./schoolschedule";
 import { refreshSchoolStats, statsAreFresh, statsKey } from "./schoolstats";
+import { todayEt } from "./service";
 import {
 	type Division,
 	defaultTeamSeason,
@@ -43,18 +49,30 @@ export async function walkRosterBios(): Promise<void> {
 				for (const t of teams) {
 					rosterBioWalk.teams++;
 					const season = defaultTeamSeason();
+					const schedSeason = todayEt().slice(0, 4);
 					const bioFresh = bioIsFresh(await getBio(bioKey(sport, t.id)));
 					const statsFresh = statsAreFresh(
 						await getBio(statsKey(sport, t.id, season)),
 						season,
 					);
-					if (bioFresh && statsFresh) continue;
+					const schedFresh = scheduleIsFresh(
+						await getBio(scheduleKey(sport, t.id, schedSeason)),
+					);
+					if (bioFresh && statsFresh && schedFresh) continue;
 					try {
 						const { data: team } = await getTeam(sport, division, t.id);
 						if (team && !bioFresh)
 							await refreshRosterBio(sport, t.id, team.website);
 						if (team && !statsFresh)
 							await refreshSchoolStats(sport, t.id, team.website, season);
+						if (team && !schedFresh)
+							await refreshSchedule(
+								sport,
+								division,
+								t.id,
+								schedSeason,
+								team.website,
+							);
 						rosterBioWalk.refreshed++;
 					} catch (err) {
 						rosterBioWalk.lastError =

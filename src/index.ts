@@ -35,6 +35,9 @@ import { initStore, pingStore, storeStats } from "./store";
 import { oddsStats, startOddsRefresh } from "./v1/odds";
 import { startRosterBioWalk } from "./v1/rosterbiowalk";
 import { startVerifySchedule } from "./v1/verify";
+import { getPreseasonDays } from "./v1/preseason";
+import { todayEt } from "./v1/service";
+import type { Division, Sport } from "./v1/teams";
 import { v1 } from "./v1/routes";
 import { applyStandingsFixes, type LaxStandingBlock } from "./v1/conferenceFixes";
 import {
@@ -695,7 +698,41 @@ return {
       return status(404, "Resource not found");
     }
 
-    const data = JSON.stringify(await req.json());
+    const payload = (await req.json()) as {
+      data?: { schedules?: { games?: { count: number; contestDate: string }[] } | null };
+    };
+    const isLacrosse =
+      params.sport === "lacrosse-men" || params.sport === "lacrosse-women";
+    const isDiv =
+      params.division === "d1" ||
+      params.division === "d2" ||
+      params.division === "d3";
+    const hasGames = Boolean(payload?.data?.schedules?.games?.length);
+    if (
+      !hasGames &&
+      isLacrosse &&
+      isDiv &&
+      Number(params.year) >= Number(todayEt().slice(0, 4))
+    ) {
+      const days = await getPreseasonDays(
+        params.sport as Sport,
+        params.division as Division,
+        String(params.year),
+      ).catch(() => ({} as Record<string, number>));
+      const games = Object.entries(days)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([iso, count]) => {
+          const [yyyy, mm, dd] = iso.split("-");
+          return { contestDate: `${mm}/${dd}/${yyyy}`, count };
+        });
+      if (games.length) {
+        const synthesized = JSON.stringify({ data: { schedules: { games } } });
+        cache.set(cacheKey, synthesized);
+        return synthesized;
+      }
+    }
+
+    const data = JSON.stringify(payload);
     cache.set(cacheKey, data);
     return data;
   }, {
