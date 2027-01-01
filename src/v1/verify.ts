@@ -23,6 +23,8 @@ import {
 	todayEt,
 } from "./service";
 import {
+	boxSeasonRow,
+	boxSeasonTotals,
 	type Division,
 	defaultTeamSeason,
 	getTeam,
@@ -375,14 +377,6 @@ export function boxCorrections(
 	return out;
 }
 
-type SeasonFields =
-	| "goals"
-	| "assists"
-	| "shots"
-	| "groundBalls"
-	| "turnovers"
-	| "causedTurnovers";
-
 export interface SeasonCheck {
 	issues: VerifyIssue[];
 	compared: number;
@@ -395,12 +389,6 @@ export interface SeasonCheck {
  * NCAA box scores. Only runs when we hold a box score for every final on the
  * team's schedule; otherwise the sums would be short and every line would flag.
  */
-const fullName = (n: string) =>
-	n
-		.toLowerCase()
-		.replace(/#39(?:3a|;)?/g, "")
-		.replace(/[^a-z]/g, "");
-
 export function seasonLineIssues(
 	team: V1TeamDetail,
 	finals: StoredFinalBox[],
@@ -411,80 +399,15 @@ export function seasonLineIssues(
 		gamesGap: 0,
 		skipped,
 	});
-	const seo = team.seoName;
-	if (!seo) return empty("no NCAA name");
-	const mine = finals.filter(
-		(f) => f.game.home.seoName === seo || f.game.away.seoName === seo,
-	);
-	const played = team.schedule.filter((g) => g.final).length;
-	const sideOf = (f: StoredFinalBox) =>
-		f.game.home.seoName === seo ? f.game.home : f.game.away;
-	const boxes = mine.filter((f) =>
-		f.box?.players.some((p) => p.teamId === sideOf(f).id),
-	);
-	if (!played || boxes.length < played)
-		return empty(`${boxes.length} NCAA box scores for ${played} finals`);
-	const fields: SeasonFields[] = [
-		"goals",
-		"assists",
-		"shots",
-		"causedTurnovers",
-	];
-	const all = (k: "groundBalls" | "turnovers") =>
-		boxes.every((f) => f.box?.derived?.[k] === "box");
-	if (all("groundBalls")) fields.push("groundBalls");
-	if (all("turnovers")) fields.push("turnovers");
-
-	const sums = new Map<
-		string,
-		{
-			name: string;
-			number: number | null;
-			games: Set<string>;
-			totals: Record<string, number>;
-		}[]
-	>();
-	for (const f of boxes) {
-		const side = sideOf(f);
-		for (const p of f.box?.players ?? []) {
-			if (p.teamId !== side.id) continue;
-			const k =
-				(p.firstName && p.lastName
-					? nameKey(`${p.firstName} ${p.lastName}`)
-					: nameKey(p.name)) ?? null;
-			if (!k) continue;
-			const list = sums.get(k) ?? [];
-			// Same name, different jersey: one player unless both played in one game.
-			let row =
-				list.find(
-					(r) =>
-						r.number === null || p.number === null || r.number === p.number,
-				) ??
-				list.find(
-					(r) =>
-						!r.games.has(f.game.id) && fullName(r.name) === fullName(p.name),
-				);
-			if (!row) {
-				row = { name: p.name, number: p.number, games: new Set(), totals: {} };
-				list.push(row);
-			}
-			row.number ??= p.number;
-			row.games.add(f.game.id);
-			for (const fld of fields)
-				row.totals[fld] = (row.totals[fld] ?? 0) + (p[fld] ?? 0);
-			sums.set(k, list);
-		}
-	}
+	const totals = boxSeasonTotals(team, finals);
+	if (typeof totals === "string") return empty(totals);
+	const { fields } = totals;
 	const source = team.statsSource ?? "lax";
 	const issues: VerifyIssue[] = [];
 	let compared = 0;
 	let gamesGap = 0;
 	for (const p of team.roster) {
-		const k = nameKey(p.name);
-		const list = k ? sums.get(k) : undefined;
-		if (!list?.length) continue;
-		const n = p.number === null ? null : Number(p.number);
-		const row = list.length === 1 ? list[0] : list.find((r) => r.number === n);
+		const row = boxSeasonRow(totals, p);
 		if (!row) continue;
 		// The source counts games NCAA has no box score for: only a box-score
 		// subtotal already above the shown total is still a sure mismatch.
