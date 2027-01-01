@@ -19,6 +19,7 @@ import {
 	fixedConferenceRecord,
 } from "./conferenceFixes";
 import { formatHometown } from "./hometown";
+import { boxscoreIsBlank } from "./pbpbox";
 import {
 	bioKey,
 	getRosterBio,
@@ -1661,11 +1662,15 @@ export function boxSeasonTotals(
 	const played = team.schedule.filter((g) => g.final).length;
 	const sideOf = (f: StoredFinalBox) =>
 		f.game.home.seoName === seo ? f.game.home : f.game.away;
-	const boxes = mine.filter((f) =>
-		f.box?.players.some((p) => p.teamId === sideOf(f).id),
+	const boxes = mine.filter(
+		(f) =>
+			f.box &&
+			!boxscoreIsBlank(f.box) &&
+			f.box.players.some((p) => p.teamId === sideOf(f).id),
 	);
-	if (!played || boxes.length < played)
-		return `${boxes.length} NCAA box scores for ${played} finals`;
+	// Every NCAA final needs a box, and NCAA must have at least the finals shown.
+	if (!played || boxes.length < mine.length || boxes.length < played)
+		return `${boxes.length} NCAA box scores for ${Math.max(played, mine.length)} finals`;
 	const fields: BoxSeasonField[] = [
 		"goals",
 		"assists",
@@ -1739,10 +1744,16 @@ export function withBoxTotals(
 	if (team.statsSource === "school") return team;
 	const totals = boxSeasonTotals(team, finals);
 	if (typeof totals === "string") return team;
+	const rows = team.roster.map((p) => boxSeasonRow(totals, p));
 	let matched = 0;
-	const roster = team.roster.map((p) => {
-		const row = boxSeasonRow(totals, p);
-		if (!row || (p.gamesPlayed !== null && p.gamesPlayed > row.games.size))
+	const roster = team.roster.map((p, i) => {
+		const row = rows[i];
+		// A box line two roster players could claim (same initial + surname) stays lax.com's.
+		if (
+			!row ||
+			rows.filter((r) => r === row).length > 1 ||
+			(p.gamesPlayed !== null && p.gamesPlayed > row.games.size)
+		)
 			return p;
 		matched++;
 		const stats = { ...p.stats };

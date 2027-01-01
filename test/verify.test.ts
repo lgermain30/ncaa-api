@@ -523,5 +523,10 @@ describe("withBoxTotals", () => {
 		expect(withBoxTotals(school, finals)).toBe(school);
 		const short = teamDetail({ "Max Smith": 13, "Joe Brown": 8 }, 3, "lax");
 		expect(withBoxTotals(short, finals)).toBe(short);
+		const lax = teamDetail({ "Max Smith": 13, "Joe Brown": 8 }, 2, "lax");
+		const noBox = [...finals, { game: { ...game(), id: "3" }, box: null }];
+		expect(withBoxTotals(lax, noBox)).toBe(lax);
+		const blank = [finals[0], { game: { ...game(), id: "2" }, box: box([]) }];
+		expect(withBoxTotals(lax, blank)).toBe(lax);
 	});
 });
