@@ -1055,13 +1055,17 @@ export function swapPlaySides(plays: V1Plays): V1Plays | null {
 	};
 }
 
-/** True when the box's team goal lines match the final only with the two teams swapped. */
+/** True when the box's goals (player lines, else team lines) match the final only with the two teams swapped. */
 export function sidesReversed(box: V1Boxscore, game: V1Game): boolean {
 	const h = game.home.score;
 	const a = game.away.score;
 	if (h === null || a === null || h === a || !game.home.id || !game.away.id)
 		return false;
+	// Player lines decide (NCAA's separate team-totals feed can be fixed on its own).
+	const players = box.players ?? [];
 	const goals = (id: string) =>
-		box.teamStats?.find((t) => t.teamId === id)?.goals;
+		players.length
+			? players.reduce((n, p) => n + (p.teamId === id ? p.goals : 0), 0)
+			: box.teamStats?.find((t) => t.teamId === id)?.goals;
 	return goals(game.home.id) === a && goals(game.away.id) === h;
 }

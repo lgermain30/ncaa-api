@@ -542,6 +542,10 @@ describe("swapBoxSides / swapPlaySides", () => {
 		} as never;
 		const ncaa = {
 			teamStats: [
+				{ teamId: "h", goals: 10 },
+				{ teamId: "s", goals: 14 },
+			],
+			players: [
 				{ teamId: "h", goals: 14 },
 				{ teamId: "s", goals: 10 },
 			],
