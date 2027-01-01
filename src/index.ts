@@ -193,15 +193,18 @@ export const app = new Elysia()
   // liveness / readiness for Railway health checks and monitoring
   .get("/health", async ({ set }) => {
     set.headers["Cache-Control"] = "no-store";
-    const degraded = upstreamStats.consecutiveFailures >= 5;
-    set.status = degraded ? 503 : 200;
+    const [redisReachable, storeReachable] = await Promise.all([pingRedis(), pingStore()]);
+    // Only fail the container health check when our own Postgres store is unreachable;
+    // third-party school-site timeouts must not trigger Railway restarts/alerts.
+    const storeDown = storeStats.backend === "postgres" && storeStats.ready && !storeReachable;
+    set.status = storeDown ? 503 : 200;
     return {
-      status: degraded ? "degraded" : "ok",
+      status: storeDown ? "degraded" : "ok",
       uptimeSeconds: Math.round(process.uptime()),
       version: process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
       upstream: { ...upstreamStats, inFlight: upstreamQueueSize(), openCircuits: openBreakers() },
-      cache: { ...cacheStats, redisReachable: await pingRedis() },
-      store: { ...storeStats, reachable: await pingStore() },
+      cache: { ...cacheStats, redisReachable },
+      store: { ...storeStats, reachable: storeReachable },
       poller: pollerStats,
       odds: oddsStats,
     };
