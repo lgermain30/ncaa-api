@@ -1054,3 +1054,14 @@ export function swapPlaySides(plays: V1Plays): V1Plays | null {
 		plays: plays.plays.map((p) => ({ ...p, teamId: otherSide(ids, p.teamId) })),
 	};
 }
+
+/** True when the box's team goal lines match the final only with the two teams swapped. */
+export function sidesReversed(box: V1Boxscore, game: V1Game): boolean {
+	const h = game.home.score;
+	const a = game.away.score;
+	if (h === null || a === null || h === a || !game.home.id || !game.away.id)
+		return false;
+	const goals = (id: string) =>
+		box.teamStats?.find((t) => t.teamId === id)?.goals;
+	return goals(game.home.id) === a && goals(game.away.id) === h;
+}

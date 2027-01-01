@@ -667,7 +667,8 @@ export const v1 = new Elysia({ prefix: "/v1" })
 		if (!adminAuthorized(request)) return forbidden(set);
 		set.headers["Cache-Control"] = "no-store";
 		const result = await swapSides(params.id);
-		if (!result) return notFound(set, "two-team box score");
+		if (!result)
+			return notFound(set, "two-team box score reversed against the final");
 		return { swapped: true, ...result };
 	})
 	// Accept NCAA's corrected box score for a game flagged as ncaa-correction (WordPress Data Checks or admin key).

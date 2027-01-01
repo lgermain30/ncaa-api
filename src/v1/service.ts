@@ -25,6 +25,7 @@ import {
 	normalizeBoxscore,
 	normalizeGame,
 	normalizePlays,
+	sidesReversed,
 	swapBoxSides,
 	swapPlaySides,
 } from "./normalize";
@@ -448,17 +449,17 @@ export async function refreshDetails(
 		if (!fetched) return null;
 		const { stored } = fetched;
 		let { boxscore, plays } = fetched;
-		// Keep a reviewed swap-sides fix: NCAA still files the lines under the opponent.
+		// Keep a reviewed swap-sides fix while NCAA still files the lines under the opponent.
 		const saved = await getDetail<V1Boxscore>(gameId, "boxscore").catch(
 			() => null,
 		);
-		if (saved?.data?.sidesSwapped) {
-			const box = swapBoxSides(boxscore);
-			const pbp = swapPlaySides(plays);
-			if (box && pbp) {
-				boxscore = box;
-				plays = pbp;
-			}
+		if (
+			saved?.data?.sidesSwapped &&
+			stored &&
+			sidesReversed(boxscore, stored.game)
+		) {
+			boxscore = swapBoxSides(boxscore) ?? boxscore;
+			plays = swapPlaySides(plays) ?? plays;
 		}
 		await Promise.all([
 			upsertDetail(gameId, "boxscore", boxscore),

@@ -7,7 +7,12 @@ import {
 	upsertDetail,
 	upsertVerify,
 } from "../store";
-import { linescoreAddsUp, swapBoxSides, swapPlaySides } from "./normalize";
+import {
+	linescoreAddsUp,
+	sidesReversed,
+	swapBoxSides,
+	swapPlaySides,
+} from "./normalize";
 import { boxscoreIsBlank } from "./pbpbox";
 import {
 	fetchDetails,
@@ -610,7 +615,7 @@ export async function runVerification(
 					});
 					summary.rechecked++;
 					const freshBox =
-						fresh && box.sidesSwapped
+						fresh && box.sidesSwapped && sidesReversed(fresh.boxscore, game)
 							? (swapBoxSides(fresh.boxscore) ?? fresh.boxscore)
 							: fresh?.boxscore;
 					if (freshBox)
@@ -802,8 +807,18 @@ export async function applyCorrection(gameId: string) {
  */
 export async function swapSides(gameId: string) {
 	const updatedAt = new Date().toISOString();
-	const box = await getDetail<V1Boxscore>(gameId, "boxscore");
-	const swappedBox = box?.data ? swapBoxSides(box.data) : null;
+	const [box, stored] = await Promise.all([
+		getDetail<V1Boxscore>(gameId, "boxscore"),
+		getGame(gameId),
+	]);
+	// Only a box that contradicts the final this way (or undoing an earlier swap).
+	if (
+		!box?.data ||
+		!stored ||
+		!(box.data.sidesSwapped || sidesReversed(box.data, stored.game))
+	)
+		return null;
+	const swappedBox = swapBoxSides(box.data);
 	if (!swappedBox) return null;
 	const plays = await getDetail<V1Plays>(gameId, "plays").catch(() => null);
 	const swappedPlays = plays?.data ? swapPlaySides(plays.data) : null;

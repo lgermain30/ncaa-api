@@ -535,5 +535,18 @@ describe("swapBoxSides / swapPlaySides", () => {
 			],
 		} as never);
 		expect(plays?.plays.map((p) => p.teamId)).toEqual(["s", null]);
+		const { sidesReversed } = await import("../src/v1/normalize");
+		const final = {
+			home: { id: "h", score: 10 },
+			away: { id: "s", score: 14 },
+		} as never;
+		const ncaa = {
+			teamStats: [
+				{ teamId: "h", goals: 14 },
+				{ teamId: "s", goals: 10 },
+			],
+		} as never;
+		expect(sidesReversed(ncaa, final)).toBe(true);
+		expect(sidesReversed(box as never, final)).toBe(false);
 	});
 });
