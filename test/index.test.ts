@@ -281,7 +281,8 @@ describe("Today URL", () => {
       const today = await getScheduleBySportAndDivision("football", "fbs");
       // Should be in format YYYY/WW or YYYY/P
       expect(today).toMatch(/^\d{4}\/[A-Z0-9]+$/);
-      expect(today === "2025/P" || today.includes(new Date().getFullYear().toString())).toBe(true);
+      const year = new Date().getFullYear();
+      expect(today === `${year - 1}/P` || today.includes(String(year))).toBe(true);
     } catch (error) {
       console.error(error);
       throw error;
