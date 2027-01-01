@@ -497,3 +497,40 @@ describe("GET /v1/admin/verify", () => {
 		}
 	});
 });
+
+describe("swapBoxSides / swapPlaySides", () => {
+	it("moves each team's lines to the other side and keeps the teams", async () => {
+		const { swapBoxSides, swapPlaySides } = await import("../src/v1/verify");
+		const teams = [
+			{ teamId: "h", isHome: true, name: "Hamilton", shortName: "Hamilton" },
+			{
+				teamId: "s",
+				isHome: false,
+				name: "St. Lawrence",
+				shortName: "St. Lawrence",
+			},
+		];
+		const box = swapBoxSides({
+			teams,
+			teamStats: [
+				{ teamId: "h", goals: 14 },
+				{ teamId: "s", goals: 10 },
+			],
+			players: [{ teamId: "h", name: "TED WILSON", goals: 4 }],
+		} as never);
+		expect(box.teams).toEqual(teams);
+		expect(box.teamStats.map((t) => [t.teamId, t.goals])).toEqual([
+			["s", 14],
+			["h", 10],
+		]);
+		expect(box.players[0].teamId).toBe("s");
+		const plays = swapPlaySides({
+			teams,
+			plays: [
+				{ type: "goal", teamId: "h" },
+				{ type: "period", teamId: null },
+			],
+		} as never);
+		expect(plays.plays.map((p) => p.teamId)).toEqual(["s", null]);
+	});
+});
