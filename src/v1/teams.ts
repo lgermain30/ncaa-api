@@ -5,7 +5,9 @@ import {
 	listBoardTeams,
 	listGames,
 	listPlayerGameLines,
+	listTeamFinalBoxes,
 	listTeamFinals,
+	type StoredFinalBox,
 	type StoredTeamFinal,
 	type StoredTeamIdentity,
 	upsertLaxSeason,
@@ -150,8 +152,12 @@ export interface V1TeamDetail {
 	rosterSource: "school" | "lax";
 	/** roster year when the roster comes from the school site */
 	rosterSeason: string | null;
-	/** "school" when season totals come from the school's official stats page */
-	statsSource?: "school" | "lax";
+	/**
+	 * "school" when season totals come from the school's official stats page,
+	 * "ncaa" when they're summed from NCAA box scores (no school page, and NCAA
+	 * has a box score for every final), otherwise lax.com.
+	 */
+	statsSource?: "school" | "ncaa" | "lax";
 	/** "school" when the schedule comes from the school's site (lax.com hasn't posted it) */
 	scheduleSource?: "school";
 	/**
@@ -1431,7 +1437,9 @@ export async function getTeam(
 	const withBio = await withRosterBio(sport, team, id, season);
 	const withGames = await withGamesPlayed(withBio);
 	const official = await getSchoolStats(sport, id, team.website, season);
-	const withIds = await withNcaaGames(withSchoolStats(withGames, official));
+	const withStats = withSchoolStats(withGames, official);
+	const withBox = await withNcaaBoxTotals(withStats).catch(() => withStats);
+	const withIds = await withNcaaGames(withBox);
 	const withVenues = await withHomeVenue(withIds).catch(() => withIds);
 	return { ...served, data: withFormerPlayers(withVenues, official) };
 }
@@ -1608,6 +1616,156 @@ export function withSchoolStats(
 		};
 	});
 	return matched ? { ...team, roster, statsSource: "school" } : team;
+}
+
+export type BoxSeasonField =
+	| "goals"
+	| "assists"
+	| "shots"
+	| "groundBalls"
+	| "turnovers"
+	| "causedTurnovers";
+
+export interface BoxSeasonRow {
+	name: string;
+	number: number | null;
+	games: Set<string>;
+	totals: Partial<Record<BoxSeasonField, number>>;
+}
+
+export interface BoxSeasonTotals {
+	fields: BoxSeasonField[];
+	sums: Map<string, BoxSeasonRow[]>;
+}
+
+const fullName = (n: string) =>
+	n
+		.toLowerCase()
+		.replace(/#39(?:3a|;)?/g, "")
+		.replace(/[^a-z]/g, "");
+
+/**
+ * Per-player sums of a team's season NCAA box scores (finals in any division).
+ * A string (why) when the team has a final without a box score, so the sums
+ * would be short. Ground balls / turnovers only when every box has them.
+ */
+export function boxSeasonTotals(
+	team: V1TeamDetail,
+	finals: StoredFinalBox[],
+): BoxSeasonTotals | string {
+	const seo = team.seoName;
+	if (!seo) return "no NCAA name";
+	const mine = finals.filter(
+		(f) => f.game.home.seoName === seo || f.game.away.seoName === seo,
+	);
+	const played = team.schedule.filter((g) => g.final).length;
+	const sideOf = (f: StoredFinalBox) =>
+		f.game.home.seoName === seo ? f.game.home : f.game.away;
+	const boxes = mine.filter((f) =>
+		f.box?.players.some((p) => p.teamId === sideOf(f).id),
+	);
+	if (!played || boxes.length < played)
+		return `${boxes.length} NCAA box scores for ${played} finals`;
+	const fields: BoxSeasonField[] = [
+		"goals",
+		"assists",
+		"shots",
+		"causedTurnovers",
+	];
+	const all = (k: "groundBalls" | "turnovers") =>
+		boxes.every((f) => f.box?.derived?.[k] === "box");
+	if (all("groundBalls")) fields.push("groundBalls");
+	if (all("turnovers")) fields.push("turnovers");
+
+	const sums = new Map<string, BoxSeasonRow[]>();
+	for (const f of boxes) {
+		const side = sideOf(f);
+		for (const p of f.box?.players ?? []) {
+			if (p.teamId !== side.id) continue;
+			const k =
+				(p.firstName && p.lastName
+					? nameKey(`${p.firstName} ${p.lastName}`)
+					: nameKey(p.name)) ?? null;
+			if (!k) continue;
+			const list = sums.get(k) ?? [];
+			// Same name, different jersey: one player unless both played in one game.
+			let row =
+				list.find(
+					(r) =>
+						r.number === null || p.number === null || r.number === p.number,
+				) ??
+				list.find(
+					(r) =>
+						!r.games.has(f.game.id) && fullName(r.name) === fullName(p.name),
+				);
+			if (!row) {
+				row = { name: p.name, number: p.number, games: new Set(), totals: {} };
+				list.push(row);
+			}
+			row.number ??= p.number;
+			row.games.add(f.game.id);
+			for (const fld of fields)
+				row.totals[fld] = (row.totals[fld] ?? 0) + (p[fld] ?? 0);
+			sums.set(k, list);
+		}
+	}
+	return { fields, sums };
+}
+
+/** The box-score sums row for a roster player (jersey number breaks name ties). */
+export function boxSeasonRow(
+	totals: BoxSeasonTotals,
+	p: Pick<V1RosterPlayer, "name" | "number">,
+): BoxSeasonRow | null {
+	const k = nameKey(p.name);
+	const list = k ? totals.sums.get(k) : undefined;
+	if (!list?.length) return null;
+	const n = p.number === null ? null : Number(p.number);
+	return (
+		(list.length === 1 ? list[0] : list.find((r) => r.number === n)) ?? null
+	);
+}
+
+/**
+ * A team without a school stats page shows season totals summed from NCAA box
+ * scores instead of lax.com, when NCAA has a box score for every final. Players
+ * NCAA has fewer games for than shown, or doesn't list, keep lax.com's line;
+ * faceoffs and saves stay lax.com's. TEAM_STATS_SOURCE=lax switches it off.
+ */
+export function withBoxTotals(
+	team: V1TeamDetail,
+	finals: StoredFinalBox[],
+): V1TeamDetail {
+	if (team.statsSource === "school") return team;
+	const totals = boxSeasonTotals(team, finals);
+	if (typeof totals === "string") return team;
+	let matched = 0;
+	const roster = team.roster.map((p) => {
+		const row = boxSeasonRow(totals, p);
+		if (!row || (p.gamesPlayed !== null && p.gamesPlayed > row.games.size))
+			return p;
+		matched++;
+		const stats = { ...p.stats };
+		for (const fld of totals.fields) stats[fld] = row.totals[fld] ?? 0;
+		return { ...p, stats };
+	});
+	return matched ? { ...team, roster, statsSource: "ncaa" } : team;
+}
+
+async function withNcaaBoxTotals(team: V1TeamDetail): Promise<V1TeamDetail> {
+	if (
+		process.env.TEAM_STATS_SOURCE === "lax" ||
+		team.statsSource === "school" ||
+		!team.seoName
+	)
+		return team;
+	const finals = await listTeamFinalBoxes(
+		team.sport,
+		team.seoName,
+		`${team.season}-01-01`,
+		`${team.season}-12-31`,
+	);
+	return withBoxTotals(team, finals);
 }
 
 /**

@@ -497,3 +497,31 @@ describe("GET /v1/admin/verify", () => {
 		}
 	});
 });
+
+describe("withBoxTotals", () => {
+	const finals = [
+		{ game: game(), box: fullBox() },
+		{ game: { ...game(), id: "2" }, box: fullBox() },
+	];
+
+	it("shows NCAA box-score sums for a lax.com team when every final has a box", async () => {
+		const { withBoxTotals } = await import("../src/v1/teams");
+		const team = withBoxTotals(
+			teamDetail({ "Max Smith": 13, "Joe Brown": 8 }, 2, "lax"),
+			finals,
+		);
+		expect(team.statsSource).toBe("ncaa");
+		expect(team.roster.find((p) => p.name === "Max Smith")?.stats.goals).toBe(
+			12,
+		);
+		expect(seasonLineIssues(team, finals).issues).toEqual([]);
+	});
+
+	it("keeps school stats, and lax.com when a final has no box score", async () => {
+		const { withBoxTotals } = await import("../src/v1/teams");
+		const school = teamDetail({ "Max Smith": 13, "Joe Brown": 8 });
+		expect(withBoxTotals(school, finals)).toBe(school);
+		const short = teamDetail({ "Max Smith": 13, "Joe Brown": 8 }, 3, "lax");
+		expect(withBoxTotals(short, finals)).toBe(short);
+	});
+});
