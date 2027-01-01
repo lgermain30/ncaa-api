@@ -539,20 +539,28 @@ describe("fixBoxSides / swapPlaySides", () => {
 		expect(plays?.plays.map((p) => p.teamId)).toEqual(["s", null]);
 	});
 
-	it("leaves correct team lines alone when only player lines are reversed", async () => {
+	it("refuses mixed, inflated or empty boxes", async () => {
 		const { fixBoxSides } = await import("../src/v1/normalize");
-		const box = fixBoxSides(
-			{ teams, teamStats: lines(10, 14), players: lines(14, 10) } as never,
-			final,
-		);
-		expect(box?.teamStats.map((t) => [t.teamId, t.goals])).toEqual([
-			["h", 10],
-			["s", 14],
-		]);
-		expect(box?.players.map((p) => p.teamId)).toEqual(["s", "h"]);
-		expect(
-			fixBoxSides({ teams, teamStats: [], players: [] } as never, final),
-		).toBeNull();
+		const fix = (teamStats: unknown, players: unknown) =>
+			fixBoxSides({ teams, teamStats, players } as never, final);
+		expect(fix(lines(10, 14), lines(14, 10))).toBeNull();
+		expect(fix(lines(14, 10), lines(16, 15))).toBeNull();
+		expect(fix([], [])).toBeNull();
+		expect(fix([], lines(14, 9))?.sidesSwapped).toBe(true);
+	});
+
+	it("moves plays only when their own goals are reversed", async () => {
+		const { playsReversed } = await import("../src/v1/normalize");
+		const goals = (h: number, s: number) => ({
+			teams,
+			plays: [
+				...Array(h).fill({ type: "goal", teamId: "h" }),
+				...Array(s).fill({ type: "goal", teamId: "s" }),
+			],
+		});
+		expect(playsReversed(goals(14, 10) as never, final)).toBe(true);
+		expect(playsReversed(goals(10, 14) as never, final)).toBe(false);
+		expect(playsReversed(goals(0, 0) as never, final)).toBe(false);
 	});
 });
 

@@ -26,7 +26,7 @@ import {
 	normalizeBoxscore,
 	normalizeGame,
 	normalizePlays,
-	reversedParts,
+	playsReversed,
 	swapPlaySides,
 } from "./normalize";
 import {
@@ -454,9 +454,9 @@ export async function refreshDetails(
 			() => null,
 		);
 		if (saved?.data?.sidesSwapped && stored) {
-			const playersReversed = reversedParts(boxscore, stored.game).players;
 			boxscore = fixBoxSides(boxscore, stored.game) ?? boxscore;
-			if (playersReversed) plays = swapPlaySides(plays) ?? plays;
+			if (playsReversed(plays, stored.game))
+				plays = swapPlaySides(plays) ?? plays;
 		}
 		await Promise.all([
 			upsertDetail(gameId, "boxscore", boxscore),

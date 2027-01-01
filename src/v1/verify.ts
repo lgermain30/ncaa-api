@@ -10,7 +10,7 @@ import {
 import {
 	fixBoxSides,
 	linescoreAddsUp,
-	reversedParts,
+	playsReversed,
 	swapPlaySides,
 } from "./normalize";
 import { boxscoreIsBlank } from "./pbpbox";
@@ -726,7 +726,7 @@ export async function applyCorrection(gameId: string) {
 /**
  * Reviewed fix for a game whose NCAA box score files each team's players under
  * the opponent (the stored final and both schools' official boxes agree on the
- * score). Moves the reversed parts (player lines + play-by-play, team lines)
+ * score). Moves the box (and play-by-play, when its goals are reversed too)
  * back; refreshes keep the fix only while NCAA's copy is still reversed.
  */
 export async function swapSides(gameId: string) {
@@ -736,15 +736,14 @@ export async function swapSides(gameId: string) {
 		getGame(gameId),
 	]);
 	if (!box?.data || !stored) return null;
-	// Only parts of the box that contradict the final this way are moved.
 	const swappedBox = fixBoxSides(box.data, stored.game);
 	if (!swappedBox) return null;
-	const playersReversed = reversedParts(box.data, stored.game).players;
-	const plays = playersReversed
-		? await getDetail<V1Plays>(gameId, "plays").catch(() => null)
-		: null;
-	const swappedPlays = plays?.data ? swapPlaySides(plays.data) : null;
-	if (plays?.data && !swappedPlays) return null;
+	const plays = await getDetail<V1Plays>(gameId, "plays").catch(() => null);
+	// Play-by-play moves only when its own goals are reversed.
+	const swappedPlays =
+		plays?.data && playsReversed(plays.data, stored.game)
+			? swapPlaySides(plays.data)
+			: null;
 	await upsertDetail(gameId, "boxscore", { ...swappedBox, updatedAt });
 	if (swappedPlays)
 		await upsertDetail(gameId, "plays", { ...swappedPlays, updatedAt });
@@ -761,8 +760,7 @@ export async function swapSides(gameId: string) {
 		);
 	return {
 		updatedAt,
-		players: playersReversed,
-		teamStats: swappedBox.teamStats !== box.data.teamStats,
+		plays: swappedPlays !== null,
 	};
 }
 
