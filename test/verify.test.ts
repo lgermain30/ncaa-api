@@ -498,35 +498,37 @@ describe("GET /v1/admin/verify", () => {
 	});
 });
 
-describe("swapBoxSides / swapPlaySides", () => {
-	it("moves each team's lines to the other side and keeps the teams", async () => {
-		const { swapBoxSides, swapPlaySides } = await import("../src/v1/normalize");
-		const teams = [
-			{ teamId: "h", isHome: true, name: "Hamilton", shortName: "Hamilton" },
-			{
-				teamId: "s",
-				isHome: false,
-				name: "St. Lawrence",
-				shortName: "St. Lawrence",
-			},
-		];
-		const box = swapBoxSides({
-			teams,
-			teamStats: [
-				{ teamId: "h", goals: 14 },
-				{ teamId: "s", goals: 10 },
-			],
-			players: [{ teamId: "h", name: "TED WILSON", goals: 4 }],
-		} as never);
+describe("fixBoxSides / swapPlaySides", () => {
+	const teams = [
+		{ teamId: "h", isHome: true, name: "Hamilton", shortName: "Hamilton" },
+		{ teamId: "s", isHome: false, name: "St. Lawrence", shortName: "SLU" },
+	];
+	const final = {
+		home: { id: "h", score: 10 },
+		away: { id: "s", score: 14 },
+	} as never;
+	const lines = (h: number, s: number) => [
+		{ teamId: "h", goals: h },
+		{ teamId: "s", goals: s },
+	];
+
+	it("moves reversed player and team lines back, keeping the teams", async () => {
+		const { fixBoxSides, swapPlaySides } = await import("../src/v1/normalize");
+		const box = fixBoxSides(
+			{ teams, teamStats: lines(14, 10), players: lines(13, 10) } as never,
+			final,
+		);
 		expect(box?.teams).toEqual(teams);
 		expect(box?.teamStats.map((t) => [t.teamId, t.goals])).toEqual([
 			["s", 14],
 			["h", 10],
 		]);
-		expect(box?.players[0].teamId).toBe("s");
+		expect(box?.players.map((p) => [p.teamId, p.goals])).toEqual([
+			["s", 13],
+			["h", 10],
+		]);
 		expect(box?.sidesSwapped).toBe(true);
-		expect(swapBoxSides(box as never)?.sidesSwapped).toBe(false);
-		expect(swapBoxSides({ players: [{ teamId: "h" }] } as never)).toBeNull();
+		expect(fixBoxSides(box as never, final)).toBeNull();
 		const plays = swapPlaySides({
 			teams,
 			plays: [
@@ -535,22 +537,21 @@ describe("swapBoxSides / swapPlaySides", () => {
 			],
 		} as never);
 		expect(plays?.plays.map((p) => p.teamId)).toEqual(["s", null]);
-		const { sidesReversed } = await import("../src/v1/normalize");
-		const final = {
-			home: { id: "h", score: 10 },
-			away: { id: "s", score: 14 },
-		} as never;
-		const ncaa = {
-			teamStats: [
-				{ teamId: "h", goals: 10 },
-				{ teamId: "s", goals: 14 },
-			],
-			players: [
-				{ teamId: "h", goals: 14 },
-				{ teamId: "s", goals: 10 },
-			],
-		} as never;
-		expect(sidesReversed(ncaa, final)).toBe(true);
-		expect(sidesReversed(box as never, final)).toBe(false);
+	});
+
+	it("leaves correct team lines alone when only player lines are reversed", async () => {
+		const { fixBoxSides } = await import("../src/v1/normalize");
+		const box = fixBoxSides(
+			{ teams, teamStats: lines(10, 14), players: lines(14, 10) } as never,
+			final,
+		);
+		expect(box?.teamStats.map((t) => [t.teamId, t.goals])).toEqual([
+			["h", 10],
+			["s", 14],
+		]);
+		expect(box?.players.map((p) => p.teamId)).toEqual(["s", "h"]);
+		expect(
+			fixBoxSides({ teams, teamStats: [], players: [] } as never, final),
+		).toBeNull();
 	});
 });

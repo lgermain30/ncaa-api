@@ -8,9 +8,9 @@ import {
 	upsertVerify,
 } from "../store";
 import {
+	fixBoxSides,
 	linescoreAddsUp,
-	sidesReversed,
-	swapBoxSides,
+	reversedParts,
 	swapPlaySides,
 } from "./normalize";
 import { boxscoreIsBlank } from "./pbpbox";
@@ -615,8 +615,8 @@ export async function runVerification(
 					});
 					summary.rechecked++;
 					const freshBox =
-						fresh && box.sidesSwapped && sidesReversed(fresh.boxscore, game)
-							? (swapBoxSides(fresh.boxscore) ?? fresh.boxscore)
+						fresh && box.sidesSwapped
+							? (fixBoxSides(fresh.boxscore, game) ?? fresh.boxscore)
 							: fresh?.boxscore;
 					if (freshBox)
 						issues.push(...boxCorrections(game, box, freshBox, season));
@@ -803,7 +803,8 @@ export async function applyCorrection(gameId: string) {
 /**
  * Reviewed fix for a game whose NCAA box score files each team's players under
  * the opponent (the stored final and both schools' official boxes agree on the
- * score). Swaps the stored box-score and play-by-play sides once.
+ * score). Moves the reversed parts (player lines + play-by-play, team lines)
+ * back; refreshes keep the fix only while NCAA's copy is still reversed.
  */
 export async function swapSides(gameId: string) {
 	const updatedAt = new Date().toISOString();
@@ -811,16 +812,14 @@ export async function swapSides(gameId: string) {
 		getDetail<V1Boxscore>(gameId, "boxscore"),
 		getGame(gameId),
 	]);
-	// Only a box that contradicts the final this way (or undoing an earlier swap).
-	if (
-		!box?.data ||
-		!stored ||
-		!(box.data.sidesSwapped || sidesReversed(box.data, stored.game))
-	)
-		return null;
-	const swappedBox = swapBoxSides(box.data);
+	if (!box?.data || !stored) return null;
+	// Only parts of the box that contradict the final this way are moved.
+	const swappedBox = fixBoxSides(box.data, stored.game);
 	if (!swappedBox) return null;
-	const plays = await getDetail<V1Plays>(gameId, "plays").catch(() => null);
+	const playersReversed = reversedParts(box.data, stored.game).players;
+	const plays = playersReversed
+		? await getDetail<V1Plays>(gameId, "plays").catch(() => null)
+		: null;
 	const swappedPlays = plays?.data ? swapPlaySides(plays.data) : null;
 	if (plays?.data && !swappedPlays) return null;
 	await upsertDetail(gameId, "boxscore", { ...swappedBox, updatedAt });
@@ -837,7 +836,11 @@ export async function swapSides(gameId: string) {
 		throw new Error(
 			`swap-sides ${gameId}: stored details were not both updated`,
 		);
-	return { updatedAt, sidesSwapped: swappedBox.sidesSwapped === true };
+	return {
+		updatedAt,
+		players: playersReversed,
+		teamStats: swappedBox.teamStats !== box.data.teamStats,
+	};
 }
 
 function etHour(now: Date): number {

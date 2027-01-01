@@ -20,13 +20,13 @@ import {
 } from "./fetch";
 import {
 	epochToEtDate,
+	fixBoxSides,
 	linescoreAddsUp,
 	linescoreFromPlays,
 	normalizeBoxscore,
 	normalizeGame,
 	normalizePlays,
-	sidesReversed,
-	swapBoxSides,
+	reversedParts,
 	swapPlaySides,
 } from "./normalize";
 import {
@@ -453,13 +453,10 @@ export async function refreshDetails(
 		const saved = await getDetail<V1Boxscore>(gameId, "boxscore").catch(
 			() => null,
 		);
-		if (
-			saved?.data?.sidesSwapped &&
-			stored &&
-			sidesReversed(boxscore, stored.game)
-		) {
-			boxscore = swapBoxSides(boxscore) ?? boxscore;
-			plays = swapPlaySides(plays) ?? plays;
+		if (saved?.data?.sidesSwapped && stored) {
+			const playersReversed = reversedParts(boxscore, stored.game).players;
+			boxscore = fixBoxSides(boxscore, stored.game) ?? boxscore;
+			if (playersReversed) plays = swapPlaySides(plays) ?? plays;
 		}
 		await Promise.all([
 			upsertDetail(gameId, "boxscore", boxscore),
