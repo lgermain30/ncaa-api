@@ -3,6 +3,7 @@ import { withPostedSchedule } from "./postedschedules";
 import { parsePreviewId, previewId } from "./preview";
 import {
 	matchByStateSlug,
+	NOT_OFFICIAL,
 	officialEvents,
 	opponentName,
 	type SchoolEvent,
@@ -137,6 +138,18 @@ export interface StoredScheduleRow {
  * Pure builder: merges stored school schedules for a sport/division/season into
  * deduplicated V1Game boards keyed by YYYY-MM-DD.
  */
+/** Earliest date official NCAA regular-season contests begin (pre-window games are scrimmages). */
+function earliestOfficialDate(
+	sport: Sport,
+	division: Division,
+	season: string,
+): string {
+	if (sport === "lacrosse-women" && (division === "d1" || division === "d3")) {
+		return `${season}-02-04`;
+	}
+	return `${season}-01-28`;
+}
+
 export function buildPreseasonSchedule(
 	sport: Sport,
 	division: Division,
@@ -147,6 +160,32 @@ export function buildPreseasonSchedule(
 ): { byDate: Map<string, V1Game[]>; days: Record<string, number> } {
 	const byId = new Map(teams.map((t) => [t.id, t]));
 	const indexed = indexTeams(teams);
+	const minDate = earliestOfficialDate(sport, division, season);
+
+	// First pass: if EITHER school flags a date/matchup as a scrimmage or
+	// exhibition, suppress it from the board even if the opponent omitted the tag.
+	const excluded = new Set<string>();
+	for (const row of rows) {
+		const me = byId.get(row.teamId);
+		if (!me) continue;
+		const all = withPostedSchedule(sport, row.teamId, season, row.events);
+		for (const e of all) {
+			if (!e.exhibition && !NOT_OFFICIAL.test(e.opponent)) continue;
+			const oppClean = opponentName(e.opponent);
+			if (!oppClean) continue;
+			const oppTeam = resolveOpponent(
+				teams,
+				indexed,
+				oppClean,
+				e.opponent,
+				e.at === "A" ? e.city : null,
+			);
+			const oppKey = oppTeam?.id ?? slugify(oppClean);
+			if (!oppKey || oppKey === me.id) continue;
+			excluded.add(`${e.date}|${[me.id, oppKey].sort().join("|")}`);
+		}
+	}
+
 	const drafts = new Map<string, DraftGame>();
 
 	for (const row of rows) {
@@ -157,6 +196,7 @@ export function buildPreseasonSchedule(
 			season,
 		);
 		for (const e of events) {
+			if (e.date < minDate) continue;
 			const oppClean = opponentName(e.opponent);
 			if (!oppClean) continue;
 			const oppTeam = resolveOpponent(
@@ -181,6 +221,7 @@ export function buildPreseasonSchedule(
 			const tv = e.tv ?? null;
 
 			const dedupKey = `${e.date}|${[homeKey, awayKey].sort().join("|")}`;
+			if (excluded.has(dedupKey)) continue;
 			const existing = drafts.get(dedupKey);
 			if (!existing) {
 				drafts.set(dedupKey, {
