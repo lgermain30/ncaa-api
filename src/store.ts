@@ -894,6 +894,37 @@ export const upsertBio = (key: string, data: unknown) =>
 	upsertKv("roster_bios", key, data);
 export const getBio = <T = unknown>(key: string) =>
 	getKv<T>("roster_bios", key);
+
+export async function listBiosByPrefix<T = unknown>(
+	prefix: string,
+): Promise<Array<{ key: string; data: T; updatedAt: string }>> {
+	await initStore();
+	if (sql) {
+		try {
+			type Row = { key: string; data: T; updated_at: string | Date };
+			const rows = await sql<Row[]>`
+				SELECT key, data, updated_at FROM roster_bios
+				WHERE key LIKE ${`${prefix}%`}
+				  AND data IS NOT NULL
+				  AND data <> 'null'::jsonb`;
+			return rows.map((row) => ({
+				key: row.key,
+				data: parseJson(row.data),
+				updatedAt: new Date(row.updated_at).toISOString(),
+			}));
+		} catch (err) {
+			recordError(err);
+			return [];
+		}
+	}
+	const out: Array<{ key: string; data: T; updatedAt: string }> = [];
+	for (const [key, val] of memBios.entries()) {
+		if (key.startsWith(prefix) && val.data !== null && val.data !== undefined) {
+			out.push({ key, data: val.data as T, updatedAt: val.updatedAt });
+		}
+	}
+	return out;
+}
 export const upsertLaxSeason = (key: string, data: unknown) =>
 	upsertKv("lax_seasons", key, data);
 export const getLaxSeason = <T = unknown>(key: string) =>

@@ -26,6 +26,7 @@ import { getMatchup } from "./matchup";
 import { getNews, ingestNews } from "./news";
 import { withOdds } from "./odds";
 import { fillMissingGbTo } from "./pbpbox";
+import { getPreseasonGames } from "./preseason";
 import { isPreviewId } from "./preview";
 import { replayStatus, startReplay, stopReplay } from "./replay";
 import { rosterBioStats } from "./rosterbio";
@@ -703,11 +704,26 @@ export const v1 = new Elysia({ prefix: "/v1" })
 	.get(
 		"/games/:sport/:division",
 		async (ctx) => {
+			const today = todayEt();
 			const served = await getBoard(
 				ctx.params.sport,
 				ctx.params.division,
-				todayEt(),
+				today,
 			);
+			if (!served.data.length) {
+				const pre = await getPreseasonGames(
+					ctx.params.sport,
+					ctx.params.division,
+					today,
+				).catch(() => ({ games: [], updatedAt: served.updatedAt }));
+				if (pre.games.length) {
+					return respond(ctx, {
+						data: pre.games.map(withOdds),
+						updatedAt: pre.updatedAt,
+						stale: false,
+					});
+				}
+			}
 			return respond(ctx, {
 				...served,
 				data: (await withSchoolScheduleBoard(served.data)).map(withOdds),
@@ -723,6 +739,20 @@ export const v1 = new Elysia({ prefix: "/v1" })
 				ctx.params.division,
 				ctx.params.date,
 			);
+			if (!served.data.length && ctx.params.date >= todayEt()) {
+				const pre = await getPreseasonGames(
+					ctx.params.sport,
+					ctx.params.division,
+					ctx.params.date,
+				).catch(() => ({ games: [], updatedAt: served.updatedAt }));
+				if (pre.games.length) {
+					return respond(ctx, {
+						data: pre.games.map(withOdds),
+						updatedAt: pre.updatedAt,
+						stale: false,
+					});
+				}
+			}
 			return respond(ctx, {
 				...served,
 				data: (await withSchoolScheduleBoard(served.data)).map(withOdds),

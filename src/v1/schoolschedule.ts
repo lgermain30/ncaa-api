@@ -72,6 +72,10 @@ const scheduleStale = (
 	return age > SCHEDULE_MISS_REFRESH_MS || at < SCHEDULE_PARSERS_LOADED_AT;
 };
 
+export const scheduleIsFresh = (
+	stored: { data: unknown; updatedAt: string } | null | undefined,
+): boolean => !scheduleStale(stored);
+
 export const schoolScheduleStats = {
 	fetched: 0,
 	parsed: 0,
@@ -783,7 +787,7 @@ async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
 	}
 }
 
-function refreshSchedule(
+export function refreshSchedule(
 	sport: Sport,
 	division: Division,
 	teamId: string,

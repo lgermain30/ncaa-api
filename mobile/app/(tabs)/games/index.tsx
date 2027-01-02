@@ -122,9 +122,67 @@ export default function ScoresScreen() {
   const [sport, setSport] = useState<Sport>(home.sport);
   const [division, setDivision] = useState<Division>(home.division);
   const [toast, setToast] = useState<string | null>(null);
-  const [date, setDate] = useState(todayEt());
+  const today = todayEt();
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const isToday = date === todayEt();
+
+  // Game-day calendar: today's year (plus next year during the July-Dec
+  // offseason so next spring's opener is visible), any picked date's year,
+  // plus browsed years.
+  const [extraYears, setExtraYears] = useState<number[]>([]);
+  const years = useMemo(() => {
+    const y = +today.slice(0, 4);
+    const m = +today.slice(5, 7);
+    const base = m >= 7 ? [y, y + 1] : [y];
+    if (pickedDate) base.push(+pickedDate.slice(0, 4));
+    return [...new Set([...base, ...extraYears])].sort();
+  }, [today, pickedDate, extraYears]);
+  const allGameDays = useGameDays(sport, division, years);
+  const addYear = useCallback(
+    (y: number) =>
+      setExtraYears((prev) => (prev.includes(y) ? prev : [...prev, y])),
+    [],
+  );
+
+  // Nearest upcoming game day (>= today) and latest past game day (<= today).
+  const nextGameDay = useMemo(
+    () =>
+      Object.keys(allGameDays)
+        .filter((d) => d >= today)
+        .sort()[0] ?? null,
+    [allGameDays, today],
+  );
+  const latestGameDay = useMemo(
+    () =>
+      Object.keys(allGameDays)
+        .filter((d) => d <= today)
+        .sort()
+        .pop() ?? null,
+    [allGameDays, today],
+  );
+
+  // Confirm today's live board is actually empty before jumping to nextGameDay
+  // (protects against rescheduled games missing from a cached game-days list).
+  const todayKey = `${sport}/${division}/${today}`;
+  const [todayCheck, setTodayCheck] = useState<{ key: string; hasGames: boolean } | null>(null);
+  useEffect(() => {
+    if (pickedDate || allGameDays[today] || !nextGameDay || todayCheck?.key === todayKey) return;
+    const ctrl = new AbortController();
+    fetchGames(sport, division, today, ctrl.signal)
+      .then((env) => setTodayCheck({ key: todayKey, hasGames: env.data.length > 0 }))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [sport, division, today, todayKey, pickedDate, allGameDays, nextGameDay, todayCheck?.key]);
+
+  // Default to today if games are scheduled today; otherwise jump straight to
+  // the next upcoming game day until the user manually picks a date.
+  const canJumpFromToday =
+    !allGameDays[today] &&
+    todayCheck?.key === todayKey &&
+    !todayCheck.hasGames;
+  const date =
+    pickedDate ?? (nextGameDay && canJumpFromToday ? nextGameDay : today);
+  const isToday = date === today;
   const muted = useThemeColor({}, "muted");
   const tint = useThemeColor({}, "tint");
   const border = useThemeColor({}, "border");
@@ -141,19 +199,6 @@ export default function ScoresScreen() {
       [sport, division, date],
     ),
     isToday ? 60_000 : null,
-  );
-
-  // Game-day calendar: the selected date's year plus any year browsed in the picker.
-  const [extraYears, setExtraYears] = useState<number[]>([]);
-  const years = useMemo(() => {
-    const y = +date.slice(0, 4);
-    return [...new Set([y, ...extraYears])].sort();
-  }, [date, extraYears]);
-  const allGameDays = useGameDays(sport, division, years);
-  const addYear = useCallback(
-    (y: number) =>
-      setExtraYears((prev) => (prev.includes(y) ? prev : [...prev, y])),
-    [],
   );
 
   const [patches, setPatches] = useState<Patches>({ key, byGame: {} });
@@ -217,16 +262,12 @@ export default function ScoresScreen() {
     [games],
   );
 
-  // Nearest game day at or before today, for the empty-state shortcut.
-  const latestGameDay = useMemo(() => {
-    const today = todayEt();
-    return (
-      Object.keys(allGameDays)
-        .filter((d) => d <= today)
-        .sort()
-        .pop() ?? null
-    );
-  }, [allGameDays]);
+  const jumpTarget =
+    nextGameDay && nextGameDay !== date
+      ? { date: nextGameDay, label: `Go to next games · ${prettyDate(nextGameDay)}` }
+      : latestGameDay && latestGameDay !== date
+        ? { date: latestGameDay, label: `Go to latest games · ${prettyDate(latestGameDay)}` }
+        : null;
 
   return (
     <View style={styles.screen}>
@@ -255,14 +296,14 @@ export default function ScoresScreen() {
           </Text>
           <RNView style={styles.arrows}>
             <Pressable
-              onPress={() => setDate((d) => addDays(d, -1))}
+              onPress={() => setPickedDate(addDays(date, -1))}
               hitSlop={12}
               accessibilityLabel="Previous day"
             >
               <Text style={[styles.arrow, { color: tint }]}>◀</Text>
             </Pressable>
             <Pressable
-              onPress={() => setDate((d) => addDays(d, 1))}
+              onPress={() => setPickedDate(addDays(date, 1))}
               hitSlop={12}
               accessibilityLabel="Next day"
             >
@@ -309,16 +350,13 @@ export default function ScoresScreen() {
                   ? `Couldn't load scores (${board.error})`
                   : "No games on this date."}
             </Text>
-            {!board.loading &&
-            !board.error &&
-            latestGameDay &&
-            latestGameDay !== date ? (
+            {!board.loading && !board.error && jumpTarget ? (
               <Pressable
-                onPress={() => setDate(latestGameDay)}
+                onPress={() => setPickedDate(jumpTarget.date)}
                 style={[styles.jump, { borderColor: tint }]}
               >
                 <Text style={[styles.jumpText, { color: tint }]}>
-                  Go to latest games · {prettyDate(latestGameDay)}
+                  {jumpTarget.label}
                 </Text>
               </Pressable>
             ) : null}
@@ -347,7 +385,7 @@ export default function ScoresScreen() {
         date={date}
         gameDays={allGameDays}
         onSelect={(d) => {
-          setDate(d);
+          setPickedDate(d);
           setCalendarOpen(false);
         }}
         onMonthChange={addYear}
