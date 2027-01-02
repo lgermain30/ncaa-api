@@ -1111,12 +1111,27 @@ export function playsReversed(plays: V1Plays, game: V1Game): boolean {
 	);
 }
 
-/** Play-by-play with each play credited to the other team. Null unless it has exactly two teams. */
-export function swapPlaySides(plays: V1Plays): V1Plays | null {
+/**
+ * Play-by-play with each play credited to the other team. The running score
+ * flips too when it ends reversed against the final. Null unless two teams.
+ */
+export function swapPlaySides(plays: V1Plays, game: V1Game): V1Plays | null {
 	if (plays.teams?.length !== 2) return null;
 	const ids: [string, string] = [plays.teams[0].teamId, plays.teams[1].teamId];
+	const goals = plays.plays.filter(
+		(p) => p.type === "goal" && p.homeScore !== null && p.awayScore !== null,
+	);
+	const last = goals[goals.length - 1];
+	const h = game.home.score;
+	const a = game.away.score;
+	const flipScore =
+		!!last && h !== a && last.homeScore === a && last.awayScore === h;
 	return {
 		...plays,
-		plays: plays.plays.map((p) => ({ ...p, teamId: otherSide(ids, p.teamId) })),
+		plays: plays.plays.map((p) => ({
+			...p,
+			teamId: otherSide(ids, p.teamId),
+			...(flipScore ? { homeScore: p.awayScore, awayScore: p.homeScore } : {}),
+		})),
 	};
 }

@@ -529,14 +529,47 @@ describe("fixBoxSides / swapPlaySides", () => {
 		]);
 		expect(box?.sidesSwapped).toBe(true);
 		expect(fixBoxSides(box as never, final)).toBeNull();
-		const plays = swapPlaySides({
-			teams,
-			plays: [
-				{ type: "goal", teamId: "h" },
-				{ type: "period", teamId: null },
-			],
-		} as never);
+		const plays = swapPlaySides(
+			{
+				teams,
+				plays: [
+					{ type: "goal", teamId: "h", homeScore: 1, awayScore: 0 },
+					{ type: "period", teamId: null, homeScore: null, awayScore: null },
+				],
+			} as never,
+			final,
+		);
 		expect(plays?.plays.map((p) => p.teamId)).toEqual(["s", null]);
+		expect(plays?.plays[0].homeScore).toBe(1);
+	});
+
+	it("flips the running score when it ends reversed against the final", async () => {
+		const { swapPlaySides, linescoreFromPlays } = await import(
+			"../src/v1/normalize"
+		);
+		const goals = [
+			...Array.from({ length: 14 }, (_, i) => ({
+				type: "goal",
+				teamId: "h",
+				period: 1 + (i % 4),
+			})),
+			...Array.from({ length: 10 }, (_, i) => ({
+				type: "goal",
+				teamId: "s",
+				period: 1 + (i % 4),
+			})),
+		].sort((x, y) => x.period - y.period);
+		let home = 0;
+		let away = 0;
+		const running = goals.map((g) => {
+			if (g.teamId === "h") home++;
+			else away++;
+			return { ...g, homeScore: home, awayScore: away };
+		});
+		const plays = swapPlaySides({ teams, plays: running } as never, final);
+		const lines = linescoreFromPlays(plays?.plays ?? []);
+		expect(lines.reduce((n, l) => n + (l.home ?? 0), 0)).toBe(10);
+		expect(lines.reduce((n, l) => n + (l.away ?? 0), 0)).toBe(14);
 	});
 
 	it("refuses mixed, inflated or empty boxes", async () => {

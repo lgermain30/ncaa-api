@@ -742,7 +742,7 @@ export async function swapSides(gameId: string) {
 	// Play-by-play moves only when its own goals are reversed.
 	const swappedPlays =
 		plays?.data && playsReversed(plays.data, stored.game)
-			? swapPlaySides(plays.data)
+			? swapPlaySides(plays.data, stored.game)
 			: null;
 	await upsertDetail(gameId, "boxscore", { ...swappedBox, updatedAt });
 	if (swappedPlays)
