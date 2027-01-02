@@ -20,11 +20,14 @@ import {
 } from "./fetch";
 import {
 	epochToEtDate,
+	fixBoxSides,
 	linescoreAddsUp,
 	linescoreFromPlays,
 	normalizeBoxscore,
 	normalizeGame,
 	normalizePlays,
+	playsReversed,
+	swapPlaySides,
 } from "./normalize";
 import {
 	boxscoreDisagrees,
@@ -444,7 +447,17 @@ export async function refreshDetails(
 	try {
 		const fetched = await fetchDetails(gameId);
 		if (!fetched) return null;
-		const { boxscore, plays, stored } = fetched;
+		const { stored } = fetched;
+		let { boxscore, plays } = fetched;
+		// Keep a reviewed swap-sides fix while NCAA still files the lines under the opponent.
+		const saved = await getDetail<V1Boxscore>(gameId, "boxscore").catch(
+			() => null,
+		);
+		if (saved?.data?.sidesSwapped && stored) {
+			boxscore = fixBoxSides(boxscore, stored.game) ?? boxscore;
+			if (playsReversed(plays, stored.game))
+				plays = swapPlaySides(plays) ?? plays;
+		}
 		await Promise.all([
 			upsertDetail(gameId, "boxscore", boxscore),
 			upsertDetail(gameId, "plays", plays),

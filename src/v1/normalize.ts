@@ -1018,3 +1018,105 @@ export function normalizePlays(
 		updatedAt: now.toISOString(),
 	};
 }
+
+/** The other side's team id, for lines NCAA filed under the wrong team. */
+function otherSide(ids: [string, string], id: string | null): string | null {
+	return id === ids[0] ? ids[1] : id === ids[1] ? ids[0] : id;
+}
+
+/**
+ * True when goals credited to the home/away side fit the final: no side above
+ * its score and at most `slack` below it (goals NCAA credits to TEAM).
+ */
+function fitsFinal(
+	home: number | undefined,
+	away: number | undefined,
+	h: number,
+	a: number,
+	slack: number,
+): boolean {
+	if (home === undefined || away === undefined) return false;
+	return home <= h && away <= a && h - home <= slack && a - away <= slack;
+}
+
+/** True when the goals fit the final only with the two teams swapped. */
+function goalsReversed(
+	goals: (id: string) => number | undefined,
+	game: V1Game,
+	slack: number,
+): boolean {
+	const h = game.home.score;
+	const a = game.away.score;
+	const hid = game.home.id;
+	const aid = game.away.id;
+	if (h === null || a === null || h === a || !hid || !aid) return false;
+	return (
+		fitsFinal(goals(aid), goals(hid), h, a, slack) &&
+		!fitsFinal(goals(hid), goals(aid), h, a, slack)
+	);
+}
+
+/** True when NCAA filed each team's player lines under the opponent. */
+export function sidesReversed(box: V1Boxscore, game: V1Game): boolean {
+	if (box.teams?.length !== 2 || !box.players?.length) return false;
+	return goalsReversed(
+		(id) =>
+			box.players.reduce((n, p) => n + (p.teamId === id ? p.goals : 0), 0),
+		game,
+		2,
+	);
+}
+
+/**
+ * Box score with both teams' player and team lines moved back to the right
+ * team (names and score stay put), marked `sidesSwapped`. Null unless the
+ * player lines are reversed and the team goals, when present, are too.
+ */
+export function fixBoxSides(box: V1Boxscore, game: V1Game): V1Boxscore | null {
+	if (!sidesReversed(box, game)) return null;
+	const team = (id: string) =>
+		box.teamStats?.find((t) => t.teamId === id)?.goals ?? undefined;
+	const hid = game.home.id as string;
+	const aid = game.away.id as string;
+	if (
+		team(hid) !== undefined &&
+		team(aid) !== undefined &&
+		!goalsReversed(team, game, 2)
+	)
+		return null;
+	const ids: [string, string] = [box.teams[0].teamId, box.teams[1].teamId];
+	return {
+		...box,
+		teamStats: box.teamStats.map((t) => ({
+			...t,
+			teamId: otherSide(ids, t.teamId) ?? t.teamId,
+		})),
+		players: box.players.map((p) => ({
+			...p,
+			teamId: otherSide(ids, p.teamId) ?? p.teamId,
+		})),
+		sidesSwapped: true,
+	};
+}
+
+/** True when the play-by-play's goals fit the final only with the teams swapped. */
+export function playsReversed(plays: V1Plays, game: V1Game): boolean {
+	if (plays.teams?.length !== 2) return false;
+	const goals = plays.plays.filter((p) => p.type === "goal");
+	if (!goals.length) return false;
+	return goalsReversed(
+		(id) => goals.filter((p) => p.teamId === id).length,
+		game,
+		2,
+	);
+}
+
+/** Play-by-play with each play credited to the other team. Null unless it has exactly two teams. */
+export function swapPlaySides(plays: V1Plays): V1Plays | null {
+	if (plays.teams?.length !== 2) return null;
+	const ids: [string, string] = [plays.teams[0].teamId, plays.teams[1].teamId];
+	return {
+		...plays,
+		plays: plays.plays.map((p) => ({ ...p, teamId: otherSide(ids, p.teamId) })),
+	};
+}

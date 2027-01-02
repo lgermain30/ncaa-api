@@ -142,6 +142,8 @@ export interface V1Boxscore {
 	teams: { teamId: string; isHome: boolean; name: string; shortName: string }[];
 	teamStats: V1TeamLine[];
 	players: V1PlayerLine[];
+	/** Set by a reviewed admin fix: NCAA filed each team's lines under the opponent, so refreshes swap them back. */
+	sidesSwapped?: boolean;
 	/** Which fields were rebuilt from play-by-play rather than read from NCAA */
 	derived: {
 		faceoffs: "pbp" | "none";

@@ -498,6 +498,73 @@ describe("GET /v1/admin/verify", () => {
 	});
 });
 
+describe("fixBoxSides / swapPlaySides", () => {
+	const teams = [
+		{ teamId: "h", isHome: true, name: "Hamilton", shortName: "Hamilton" },
+		{ teamId: "s", isHome: false, name: "St. Lawrence", shortName: "SLU" },
+	];
+	const final = {
+		home: { id: "h", score: 10 },
+		away: { id: "s", score: 14 },
+	} as never;
+	const lines = (h: number, s: number) => [
+		{ teamId: "h", goals: h },
+		{ teamId: "s", goals: s },
+	];
+
+	it("moves reversed player and team lines back, keeping the teams", async () => {
+		const { fixBoxSides, swapPlaySides } = await import("../src/v1/normalize");
+		const box = fixBoxSides(
+			{ teams, teamStats: lines(14, 10), players: lines(13, 10) } as never,
+			final,
+		);
+		expect(box?.teams).toEqual(teams);
+		expect(box?.teamStats.map((t) => [t.teamId, t.goals])).toEqual([
+			["s", 14],
+			["h", 10],
+		]);
+		expect(box?.players.map((p) => [p.teamId, p.goals])).toEqual([
+			["s", 13],
+			["h", 10],
+		]);
+		expect(box?.sidesSwapped).toBe(true);
+		expect(fixBoxSides(box as never, final)).toBeNull();
+		const plays = swapPlaySides({
+			teams,
+			plays: [
+				{ type: "goal", teamId: "h" },
+				{ type: "period", teamId: null },
+			],
+		} as never);
+		expect(plays?.plays.map((p) => p.teamId)).toEqual(["s", null]);
+	});
+
+	it("refuses mixed, inflated or empty boxes", async () => {
+		const { fixBoxSides } = await import("../src/v1/normalize");
+		const fix = (teamStats: unknown, players: unknown) =>
+			fixBoxSides({ teams, teamStats, players } as never, final);
+		expect(fix(lines(10, 14), lines(14, 10))).toBeNull();
+		expect(fix(lines(14, 10), lines(16, 15))).toBeNull();
+		expect(fix([], [])).toBeNull();
+		expect(fix([], lines(14, 9))?.sidesSwapped).toBe(true);
+		expect(fix(lines(14, 9), lines(14, 9))?.sidesSwapped).toBe(true);
+	});
+
+	it("moves plays only when their own goals are reversed", async () => {
+		const { playsReversed } = await import("../src/v1/normalize");
+		const goals = (h: number, s: number) => ({
+			teams,
+			plays: [
+				...Array(h).fill({ type: "goal", teamId: "h" }),
+				...Array(s).fill({ type: "goal", teamId: "s" }),
+			],
+		});
+		expect(playsReversed(goals(14, 10) as never, final)).toBe(true);
+		expect(playsReversed(goals(10, 14) as never, final)).toBe(false);
+		expect(playsReversed(goals(0, 0) as never, final)).toBe(false);
+	});
+});
+
 describe("withBoxTotals", () => {
 	const finals = [
 		{ game: game(), box: fullBox() },
