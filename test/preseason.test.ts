@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { buildPreseasonSchedule } from "../src/v1/preseason";
 import { isPreviewId } from "../src/v1/preview";
+import {
+	parseClassicSchedule,
+	parseNuxtSchedule,
+} from "../src/v1/schoolschedule";
 import type { V1TeamSummary } from "../src/v1/teams";
 
 const TEAMS: V1TeamSummary[] = [
@@ -140,5 +144,132 @@ describe("buildPreseasonSchedule", () => {
 		expect(games.map((g) => g.startTime)).toEqual(["11:00 AM", "TBA"]);
 		expect(games[0].away.name).toBe("Non-D1 Club");
 		expect(games[1].status.display).toBe("TBA");
+	});
+
+	test("suppresses a matchup when either team flags it as a scrimmage or before contest window", () => {
+		const { days } = buildPreseasonSchedule("lacrosse-men", "d1", "2027", TEAMS, [
+			{
+				teamId: "duke",
+				events: [
+					// Pre-window scrimmage without label
+					{
+						date: "2027-01-16",
+						time: "1:00 PM",
+						tv: null,
+						venue: null,
+						at: "H",
+						opponent: "Richmond",
+					},
+					// Jan 30 scrimmage tagged only on Duke's side
+					{
+						date: "2027-01-30",
+						time: "12:00 PM",
+						tv: null,
+						venue: null,
+						at: "H",
+						opponent: "Virginia",
+						exhibition: true,
+					},
+				],
+			},
+			{
+				teamId: "virginia",
+				events: [
+					// Opponent forgot the scrimmage tag
+					{
+						date: "2027-01-30",
+						time: "12:00 PM",
+						tv: null,
+						venue: null,
+						at: "A",
+						opponent: "Duke",
+					},
+					// Official opener
+					{
+						date: "2027-02-06",
+						time: "12:00 PM",
+						tv: null,
+						venue: null,
+						at: "H",
+						opponent: "Richmond",
+					},
+					// Cross-division untagged scrimmage (only D2 opponent tagged it)
+					{
+						date: "2027-01-30",
+						time: "2:00 PM",
+						tv: null,
+						venue: null,
+						at: "H",
+						opponent: "Lenoir-Rhyne",
+					},
+				],
+			},
+			{
+				// Cross-division D2 team not in TEAMS, using prefixed label
+				teamId: "lenoir-rhyne",
+				events: [
+					{
+						date: "2027-01-30",
+						time: "2:00 PM",
+						tv: null,
+						venue: null,
+						at: "A",
+						opponent: "Scrimmage vs. Virginia",
+					},
+				],
+			},
+		]);
+
+		expect(days).toEqual({ "2027-02-06": 1 });
+	});
+
+	test("parsers flag Sidearm Nuxt type=S/promotion=Scrimmage and Classic SCRIMMAGE, keeping Alumni Day", () => {
+		const nuxtHtml = `<script id="__NUXT_DATA__">${JSON.stringify([
+			{
+				date: 1,
+				time: 2,
+				tbd: 3,
+				opponent: 4,
+				media: 6,
+				facility: 7,
+				location: 8,
+				location_indicator: 9,
+				type: 10,
+				promotion: 11,
+				event_name: 12,
+			},
+			"2027-01-30T12:00:00",
+			"12:00 PM",
+			false,
+			{ title: 5 },
+			"High Point",
+			{ tv: 12 },
+			{ title: 12 },
+			"Durham, NC",
+			"H",
+			"S",
+			"Scrimmage",
+			null,
+		])}</script>`;
+		const nuxtEvents = parseNuxtSchedule(nuxtHtml);
+		expect(nuxtEvents).toHaveLength(1);
+		expect(nuxtEvents?.[0]?.exhibition).toBe(true);
+
+		const classicHtml = `<ul>
+			<li class="sidearm-schedule-game sidearm-schedule-home-game">
+				<div class="sidearm-schedule-game-opponent-date"><span>Jan 30 (Sat)</span><span>12:00 PM</span></div>
+				<div class="sidearm-schedule-game-promotion-name">SCRIMMAGE</div>
+				<div class="sidearm-schedule-game-opponent-name">Duke</div>
+			</li>
+			<li class="sidearm-schedule-game sidearm-schedule-home-game">
+				<div class="sidearm-schedule-game-opponent-date"><span>Apr 3 (Sat)</span><span>1:00 PM</span></div>
+				<div class="sidearm-schedule-game-promotion-name">Alumni Day</div>
+				<div class="sidearm-schedule-game-opponent-name">Richmond</div>
+			</li>
+		</ul>`;
+		const classicEvents = parseClassicSchedule(classicHtml, "2027");
+		expect(classicEvents).toHaveLength(2);
+		expect(classicEvents?.[0]?.exhibition).toBe(true);
+		expect(classicEvents?.[1]?.exhibition).toBeUndefined();
 	});
 });

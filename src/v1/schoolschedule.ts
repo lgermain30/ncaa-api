@@ -37,7 +37,11 @@ export interface SchoolEvent {
 	/** home / away / neutral from the school's point of view */
 	at: "H" | "A" | "N" | null;
 	opponent: string;
+	/** true when the school's schedule flags the event as a scrimmage/exhibition */
+	exhibition?: boolean;
 }
+
+export const SCHEDULE_PARSER_VERSION = 2;
 
 export interface StoredSchoolSchedule {
 	host: string;
@@ -51,6 +55,7 @@ export interface StoredSchoolSchedule {
 		| "json_ld";
 	season: string;
 	events: SchoolEvent[];
+	parserVersion?: number;
 }
 
 export const SCHEDULE_REFRESH_MS = 6 * 60 * 60 * 1000;
@@ -68,7 +73,10 @@ const scheduleStale = (
 	if (!stored) return true;
 	const at = new Date(stored.updatedAt).getTime();
 	const age = Date.now() - at;
-	if (stored.data) return age > SCHEDULE_REFRESH_MS;
+	if (stored.data) {
+		const ver = (stored.data as StoredSchoolSchedule).parserVersion ?? 1;
+		return ver < SCHEDULE_PARSER_VERSION || age > SCHEDULE_REFRESH_MS;
+	}
 	return age > SCHEDULE_MISS_REFRESH_MS || at < SCHEDULE_PARSERS_LOADED_AT;
 };
 
@@ -153,6 +161,16 @@ export function parseNuxtSchedule(html: string): SchoolEvent[] | null {
 		if (!("location_indicator" in o)) continue;
 		const date = clean(deref(arr, o.date)).slice(0, 10);
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+		const opponent = clean(field(arr, o.opponent, "title"));
+		const type = clean(deref(arr, o.type)).toUpperCase();
+		const promo = clean(deref(arr, o.promotion));
+		const eventName = clean(deref(arr, o.event_name));
+		const exhibition =
+			type === "S" ||
+			type === "E" ||
+			NON_CONTEST_LABEL.test(promo) ||
+			NON_CONTEST_LABEL.test(eventName) ||
+			NOT_OFFICIAL.test(opponent);
 		events.push({
 			date,
 			time:
@@ -161,7 +179,8 @@ export function parseNuxtSchedule(html: string): SchoolEvent[] | null {
 			venue: clean(field(arr, o.facility, "title")) || null,
 			...cityOf(deref(arr, o.location)),
 			at: atOf(deref(arr, o.location_indicator)),
-			opponent: clean(field(arr, o.opponent, "title")),
+			opponent,
+			...(exhibition ? { exhibition: true } : {}),
 		});
 	}
 	return events.length ? events : null;
@@ -213,6 +232,13 @@ export function parseClassicSchedule(
 				new Date(Date.UTC(year, month, Number(dm[2]))).getUTCDay()
 		)
 			return;
+		const opponent = clean(
+			row.find(".sidearm-schedule-game-opponent-name").first().text(),
+		);
+		const exhibition =
+			/\b(exhibition|scrimmage)\b/i.test(cls) ||
+			NON_CONTEST_LABEL.test(row.text()) ||
+			NOT_OFFICIAL.test(opponent);
 		events.push({
 			date: `${year}-${String(month + 1).padStart(2, "0")}-${dm[2].padStart(2, "0")}`,
 			time: normalizeTime(spans[1]),
@@ -233,9 +259,8 @@ export function parseClassicSchedule(
 					: cls.includes("sidearm-schedule-neutral-game")
 						? "N"
 						: null,
-			opponent: clean(
-				row.find(".sidearm-schedule-game-opponent-name").first().text(),
-			),
+			opponent,
+			...(exhibition ? { exhibition: true } : {}),
 		});
 	});
 	return events.length ? events : null;
@@ -262,6 +287,12 @@ export interface WmtEvent {
 	venue?: string | null;
 	location?: string | null;
 	neutral_event?: boolean | null;
+	exhibition?: boolean | null;
+	scrimmage?: boolean | null;
+	event_type?: string | null;
+	type?: string | null;
+	note?: string | null;
+	title?: string | null;
 }
 
 /** UTC instant -> the school's local YYYY-MM-DD and "h:mm AM" clock. */
@@ -306,6 +337,13 @@ export function wmtEventsToSchool(
 		const lp = r.datetime ? localParts(r.datetime, tz) : null;
 		if (!opponent || !lp) continue;
 		const vt = clean(r.venue_type).toLowerCase();
+		const exhibition =
+			r.exhibition === true ||
+			r.scrimmage === true ||
+			NON_CONTEST_LABEL.test(
+				[r.event_type, r.type, r.note, r.title].map(clean).join(" "),
+			) ||
+			NOT_OFFICIAL.test(opponent);
 		out.push({
 			date: lp.date,
 			time: r.tba ? null : lp.time,
@@ -321,6 +359,7 @@ export function wmtEventsToSchool(
 							? "A"
 							: null,
 			opponent,
+			...(exhibition ? { exhibition: true } : {}),
 		});
 	}
 	return out.length ? out : null;
@@ -379,6 +418,13 @@ export function parsePrestoSchedule(
 				side(r.find(".va").first().text()) ??
 				side(venueEl.attr("title") ?? "") ??
 				(venueIsSide ? side(venueText) : null));
+		const exhibition =
+			r.hasClass("exhibition") ||
+			r.hasClass("scrimmage") ||
+			NON_CONTEST_LABEL.test(
+				r.find(".event-type, .notes, .event-notes, .event-info").text(),
+			) ||
+			NOT_OFFICIAL.test(opponent);
 		events.push({
 			date,
 			time: normalizeTime(r.find(".status").first().text()),
@@ -386,6 +432,7 @@ export function parsePrestoSchedule(
 			venue: venueIsSide ? null : venueText || null,
 			at,
 			opponent,
+			...(exhibition ? { exhibition: true } : {}),
 		});
 	});
 	return events.length ? events : null;
@@ -484,6 +531,8 @@ export function parseJsonLdSchedule(
 				o.location && typeof o.location === "object"
 					? (o.location as Record<string, unknown>)
 					: null;
+			const exhibition =
+				NON_CONTEST_LABEL.test(title) || NOT_OFFICIAL.test(opponent);
 			events.push({
 				date,
 				time,
@@ -502,6 +551,7 @@ export function parseJsonLdSchedule(
 				),
 				at,
 				opponent,
+				...(exhibition ? { exhibition: true } : {}),
 			});
 		}
 	}
@@ -806,7 +856,10 @@ export function refreshSchedule(
 		const sched = host ? await fetchSchoolSchedule(host, sport, season) : null;
 		const prev = await getBio<StoredSchoolSchedule | null>(key);
 		if (!sched && prev?.data) return;
-		await upsertBio(key, sched);
+		await upsertBio(
+			key,
+			sched ? { ...sched, parserVersion: SCHEDULE_PARSER_VERSION } : null,
+		);
 	})
 		.catch((err) => {
 			schoolScheduleStats.errors++;
@@ -922,7 +975,10 @@ export function withSchoolScheduleBoard(games: V1Game[]): Promise<V1Game[]> {
 }
 
 /** Fall ball, alumni games and scrimmages share the page with the season. */
-const NOT_OFFICIAL = /\b(scrimmage|exhibition|alumni|alumnae|play day)\b/i;
+export const NOT_OFFICIAL = /\b(scrimmage|exhibition|alumni|alumnae|play day)\b/i;
+
+/** Scrimmage/exhibition markers safe to match against row/promotion text (excludes "Alumni Day"). */
+const NON_CONTEST_LABEL = /\b(scrimmage|exhibition|play day)\b/i;
 
 /** TBD postseason rounds and bare conference names without an actual opponent. */
 const TOURNAMENT_PLACEHOLDER =
@@ -962,6 +1018,7 @@ export function officialEvents(
 		.map(splitStoredLocation)
 		.filter((e) => {
 			if (
+				e.exhibition ||
 				e.date < `${season}-01-01` ||
 				e.date > `${season}-06-30` ||
 				NOT_OFFICIAL.test(e.opponent)
