@@ -193,6 +193,29 @@ describe("buildPreseasonSchedule", () => {
 						at: "H",
 						opponent: "Richmond",
 					},
+					// Cross-division untagged scrimmage (only D2 opponent tagged it)
+					{
+						date: "2027-01-30",
+						time: "2:00 PM",
+						tv: null,
+						venue: null,
+						at: "H",
+						opponent: "Lenoir-Rhyne",
+					},
+				],
+			},
+			{
+				// Cross-division D2 team not in TEAMS, using prefixed label
+				teamId: "lenoir-rhyne",
+				events: [
+					{
+						date: "2027-01-30",
+						time: "2:00 PM",
+						tv: null,
+						venue: null,
+						at: "A",
+						opponent: "Scrimmage vs. Virginia",
+					},
 				],
 			},
 		]);

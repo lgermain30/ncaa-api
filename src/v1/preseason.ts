@@ -162,27 +162,32 @@ export function buildPreseasonSchedule(
 	const indexed = indexTeams(teams);
 	const minDate = earliestOfficialDate(sport, division, season);
 
-	// First pass: if EITHER school flags a date/matchup as a scrimmage or
-	// exhibition, suppress it from the board even if the opponent omitted the tag.
+	// First pass: if EITHER school (including a cross-division opponent) flags a
+	// date/matchup as a scrimmage or exhibition, suppress it from the board even
+	// if the other school omitted the tag.
 	const excluded = new Set<string>();
 	for (const row of rows) {
-		const me = byId.get(row.teamId);
-		if (!me) continue;
 		const all = withPostedSchedule(sport, row.teamId, season, row.events);
 		for (const e of all) {
 			if (!e.exhibition && !NOT_OFFICIAL.test(e.opponent)) continue;
-			const oppClean = opponentName(e.opponent);
+			const stripped = e.opponent
+				.replace(
+					/^\s*(?:scrimmage|exhibition|play day)\s*(?:vs\.?|at|[-–—:])\s*/i,
+					"",
+				)
+				.replace(/\s*[-–—:]\s*(?:scrimmage|exhibition|play day)\s*$/i, "");
+			const oppClean = opponentName(stripped);
 			if (!oppClean) continue;
 			const oppTeam = resolveOpponent(
 				teams,
 				indexed,
 				oppClean,
-				e.opponent,
+				stripped,
 				e.at === "A" ? e.city : null,
 			);
 			const oppKey = oppTeam?.id ?? slugify(oppClean);
-			if (!oppKey || oppKey === me.id) continue;
-			excluded.add(`${e.date}|${[me.id, oppKey].sort().join("|")}`);
+			if (!oppKey || oppKey === row.teamId) continue;
+			excluded.add(`${e.date}|${[row.teamId, oppKey].sort().join("|")}`);
 		}
 	}
 
