@@ -126,10 +126,14 @@ export default function ScoresScreen() {
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
 
-  // Game-day calendar: today's year, any picked date's year, plus browsed years.
+  // Game-day calendar: today's year (plus next year during the July-Dec
+  // offseason so next spring's opener is visible), any picked date's year,
+  // plus browsed years.
   const [extraYears, setExtraYears] = useState<number[]>([]);
   const years = useMemo(() => {
-    const base = [+today.slice(0, 4)];
+    const y = +today.slice(0, 4);
+    const m = +today.slice(5, 7);
+    const base = m >= 7 ? [y, y + 1] : [y];
     if (pickedDate) base.push(+pickedDate.slice(0, 4));
     return [...new Set([...base, ...extraYears])].sort();
   }, [today, pickedDate, extraYears]);
@@ -157,10 +161,27 @@ export default function ScoresScreen() {
     [allGameDays, today],
   );
 
+  // Confirm today's live board is actually empty before jumping to nextGameDay
+  // (protects against rescheduled games missing from a cached game-days list).
+  const todayKey = `${sport}/${division}/${today}`;
+  const [todayCheck, setTodayCheck] = useState<{ key: string; hasGames: boolean } | null>(null);
+  useEffect(() => {
+    if (pickedDate || allGameDays[today] || !nextGameDay || todayCheck?.key === todayKey) return;
+    const ctrl = new AbortController();
+    fetchGames(sport, division, today, ctrl.signal)
+      .then((env) => setTodayCheck({ key: todayKey, hasGames: env.data.length > 0 }))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [sport, division, today, todayKey, pickedDate, allGameDays, nextGameDay, todayCheck?.key]);
+
   // Default to today if games are scheduled today; otherwise jump straight to
   // the next upcoming game day until the user manually picks a date.
+  const canJumpFromToday =
+    !allGameDays[today] &&
+    todayCheck?.key === todayKey &&
+    !todayCheck.hasGames;
   const date =
-    pickedDate ?? (nextGameDay && !allGameDays[today] ? nextGameDay : today);
+    pickedDate ?? (nextGameDay && canJumpFromToday ? nextGameDay : today);
   const isToday = date === today;
   const muted = useThemeColor({}, "muted");
   const tint = useThemeColor({}, "tint");
