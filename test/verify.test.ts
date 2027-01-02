@@ -547,6 +547,7 @@ describe("fixBoxSides / swapPlaySides", () => {
 		expect(fix(lines(14, 10), lines(16, 15))).toBeNull();
 		expect(fix([], [])).toBeNull();
 		expect(fix([], lines(14, 9))?.sidesSwapped).toBe(true);
+		expect(fix(lines(14, 9), lines(14, 9))?.sidesSwapped).toBe(true);
 	});
 
 	it("moves plays only when their own goals are reversed", async () => {

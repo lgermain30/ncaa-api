@@ -1081,7 +1081,7 @@ export function fixBoxSides(box: V1Boxscore, game: V1Game): V1Boxscore | null {
 	if (
 		team(hid) !== undefined &&
 		team(aid) !== undefined &&
-		!goalsReversed(team, game, 0)
+		!goalsReversed(team, game, 2)
 	)
 		return null;
 	const ids: [string, string] = [box.teams[0].teamId, box.teams[1].teamId];
