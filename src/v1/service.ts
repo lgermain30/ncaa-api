@@ -456,7 +456,7 @@ export async function refreshDetails(
 		if (saved?.data?.sidesSwapped && stored) {
 			boxscore = fixBoxSides(boxscore, stored.game) ?? boxscore;
 			if (playsReversed(plays, stored.game))
-				plays = swapPlaySides(plays) ?? plays;
+				plays = swapPlaySides(plays, stored.game) ?? plays;
 		}
 		await Promise.all([
 			upsertDetail(gameId, "boxscore", boxscore),
