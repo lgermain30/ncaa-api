@@ -708,11 +708,12 @@ return {
       params.division === "d2" ||
       params.division === "d3";
     const hasGames = Boolean(payload?.data?.schedules?.games?.length);
+    const today = todayEt();
     if (
       !hasGames &&
       isLacrosse &&
       isDiv &&
-      Number(params.year) >= Number(todayEt().slice(0, 4))
+      Number(params.year) >= Number(today.slice(0, 4))
     ) {
       const days = await getPreseasonDays(
         params.sport as Sport,
@@ -720,6 +721,7 @@ return {
         String(params.year),
       ).catch(() => ({} as Record<string, number>));
       const games = Object.entries(days)
+        .filter(([iso]) => iso >= today)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([iso, count]) => {
           const [yyyy, mm, dd] = iso.split("-");
